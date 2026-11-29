@@ -14,6 +14,7 @@ import {portfolioAudioSentFor} from './portfolio-pitch-audio.mjs';
 import {interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {explicitInterest,qualifyWithGroq,classifyPitchResponse} from './groq-interest-check.mjs';
+import {classifyStageSeven,stageSevenEnabled} from './francisca-stage7.mjs';
 import {queueNotice} from './notifications.mjs';
 import {queueProspectorFarewell} from './prospector-farewell.mjs';
 import {testModeAllowed,reviewGroqReply} from './groq-live-test-guard.mjs';
@@ -130,6 +131,32 @@ export async function handleSalesTurn(providerId,deps={}){
  dialogue.hasAssistantReply=hasOutbound;
  dialogue.isFirstContact=!hasOutbound;
  const buyerCommitment=identity.role==='PROSPECT_APPROACHED'&&explicitInterest(r.body);
+ if(audioOffer550&&stageSevenEnabled()&&identity.role==='PROSPECT_APPROACHED'){
+  const result=await (deps.classifyStageSeven||classifyStageSeven)({text:r.body,history});
+  if(stale())return finish(stale());
+  audit('FRANCISCA_STAGE7_CLASSIFIED',r.lead_id,{providerId,intent:result.intent,confidence:result.confidence,reason:result.reason});
+  if(result.intent==='interested'||result.intent==='commitment'){
+   // Keep the lead in CONVERSING: INTERESTED stage currently triggers manual handoff.
+   // Persist the commercial signal without sending an owner alert or treating it as payment.
+   recordSalesOutcome({leadId:r.lead_id,status:'INTERESTED',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
+   return finish('STAGE7_READY','AWAITING_STAGE8');
+  }
+  if(result.intent==='question')return finish('STAGE7_READY','QUESTION_AWAITING_STAGE8');
+  if(result.intent==='declined'){
+   stage(r.lead_id,'NO_INTEREST','STAGE7_DECLINED');
+   run("UPDATE waakg_inbox SET state='NO_INTEREST',updated_at=? WHERE provider_id=? AND state='REVIEW'",now(),providerId);
+   recordSalesOutcome({leadId:r.lead_id,status:'NO_INTEREST',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
+   queueProspectorFarewell({leadId:r.lead_id,sessionId:r.session_id,jid:r.jid});
+   return finish('DECLINED');
+  }
+  if(result.intent==='human'){
+   run('UPDATE threads SET manual_takeover=1 WHERE id=?',r.thread_id);
+   recordSalesOutcome({leadId:r.lead_id,status:'HUMAN_REVIEW',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7'});
+   return finish('HANDOFF','HUMAN_REQUESTED');
+  }
+  if(result.intent==='deferred')return finish('REVIEW','STAGE7_DEFERRED_NO_FOLLOWUP');
+  return finish('REVIEW','STAGE7_UNCERTAIN');
+ }
  if(audioOffer550){
   // After Wesley's R$550 audio, only classify and hand off, politely close,
   // or leave uncertain replies for a human. Never improvise another pitch.
