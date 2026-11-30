@@ -74,7 +74,7 @@ import {apply250DailyLimit,applyOwnerDailyLimit100,applyOwnerDailyLimit90} from 
 import {offerAbStatus,attachOriginalAbAudio,setOfferAbPlan,tickOfferReferences} from './consecom-offer-ab.mjs';
 import {saoPauloClock,insideApproachWindow} from './outreach-window.mjs';
 import {outreachConsentControl,requestOutreachConsentControl} from './outreach-consent-control.mjs';
-import {listLeadApprovals,approveLeadBatch,listApprovalNiches,setApprovalNichePriority} from './lead-approvals.mjs';
+import {listLeadApprovals,approveLeadBatch,listApprovalNiches,setApprovalNichePriority,listApprovalDashboard} from './lead-approvals.mjs';
 import {tickIntroductions,tickPitchFollowup} from './prospecting-introduction.mjs';
 import {reconcilePitchDeliveries,auditStuckPitchSteps,recoverVerifiedUnattemptedPitch,pitchDeliverySummary,pitchVideoBacklogStatus} from './pitch-delivery-verification.mjs';
 import {reconcileTextReceipts} from './prospecting-text-receipts.mjs';
@@ -551,6 +551,10 @@ async function handler(req,res){
   if(req.method==='GET'&&pathname==='/api/conversations/local')return respond(res,200,{threads:conversationSnapshot()});
   if(req.method==='POST'&&pathname==='/api/approvals/niches/priority'){
    try{const result=setApprovalNichePriority(await json(req));notify();return respond(res,200,result);}
+   catch(e){return respond(res,422,{error:String(e.message).slice(0,220)});}
+  }
+  if(req.method==='GET'&&pathname==='/api/approvals/dashboard'){
+   try{return respond(res,200,listApprovalDashboard({status:url.searchParams.get('status')||'PENDING',limit:Number(url.searchParams.get('limit')||40),offset:Number(url.searchParams.get('offset')||0),niche:url.searchParams.get('niche')||'',nicheOffset:Number(url.searchParams.get('nicheOffset')||0)}));}
    catch(e){return respond(res,422,{error:String(e.message).slice(0,220)});}
   }
   if(req.method==='GET'&&pathname==='/api/approvals/niches'){

@@ -32,6 +32,7 @@ const tables=[
 'CREATE TABLE IF NOT EXISTS suppressions(phone TEXT PRIMARY KEY,reason TEXT NOT NULL,created_at TEXT NOT NULL)',
 'CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL,mime TEXT NOT NULL,filename TEXT NOT NULL,duration REAL,bytes INTEGER NOT NULL,created_at TEXT NOT NULL)',
 'CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,at TEXT NOT NULL,action TEXT NOT NULL,lead_id TEXT,detail TEXT NOT NULL)',
+"CREATE INDEX IF NOT EXISTS idx_audit_consent_lead_at ON audit(lead_id,at DESC) WHERE action='CONSENT_UPDATED'",
 'CREATE TABLE IF NOT EXISTS discoveries(id TEXT PRIMARY KEY,query TEXT NOT NULL,found INTEGER NOT NULL,at TEXT NOT NULL,status TEXT NOT NULL,details TEXT)',
 'CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY,lead_id TEXT NOT NULL REFERENCES leads(id),start_at TEXT UNIQUE NOT NULL,notes TEXT DEFAULT "",status TEXT NOT NULL DEFAULT "SCHEDULED",created_at TEXT NOT NULL)',
 'CREATE TABLE IF NOT EXISTS production_requests(id TEXT PRIMARY KEY,lead_id TEXT NOT NULL UNIQUE REFERENCES leads(id),status TEXT NOT NULL,offer_job_id TEXT UNIQUE,delivery_job_id TEXT UNIQUE,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,accepted_at TEXT,due_at TEXT,site_url TEXT,delivered_at TEXT)',
