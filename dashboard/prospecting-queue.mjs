@@ -178,11 +178,11 @@ function nextAutonomousItem(batch,at,remaining){
  const priority=approvalNichePriority();
  if(!priority)return pending[0]||null;
  const preferred=pending.find(row=>priorityMatch({id:row.lead_id,segment:row.segment},priority)&&eligibleLead(row.lead_id,row.id,false,true));
- if(preferred)return preferred;
+ if(preferred)return {...preferred,prioritySelected:true};
  // The active batch may not contain this niche. Add at most one valid lead at
  // a time, preserving all queued rows and the existing daily budget/cadence.
  if(remaining>0){
-  const candidate=priorityCandidates(at,priority)[0];
+  const candidate=priorityCandidates(at,priority).find(l=>!one('SELECT 1 FROM prospecting_batch_items WHERE batch_id=? AND lead_id=?',batch.id,l.id));
   if(candidate){
    const inserted=tx(()=>{
     if(currentBatch()?.id!==batch.id||approvalNichePriority()?.key!==priority.key||!documentedOptIn(candidate.id)||!eligibleLead(candidate.id,'',false,true))return null;
@@ -192,7 +192,7 @@ function nextAutonomousItem(batch,at,remaining){
     audit('APPROACH_NICHE_PRIORITY_QUEUED',candidate.id,{batchId:batch.id,niche:priority.key});
     return one('SELECT * FROM prospecting_batch_items WHERE id=?',itemId);
    });
-   if(inserted)return inserted;
+   if(inserted)return {...inserted,prioritySelected:true};
   }
  }
  return pending[0]||null;
@@ -333,6 +333,7 @@ export async function tickApproachQueue(deps={}){
    if(!eligibleLead(next.lead_id,next.id,false,batch.origin==='AUTONOMOUS'))return false;
    // Re-evaluate a changed priority before reserving the next transport attempt.
    if(batch.origin==='AUTONOMOUS'&&priorityAtSelection!==approvalNichePriority()?.key)return false;
+   if(next.prioritySelected&&!documentedOptIn(next.lead_id))return false;
    if(rotating&&rotationCursor()!==wa.cursor)return false;
    // Reserve both the attempt and its next random interval atomically. Polling,
    // failures and process restarts never reroll or shorten the chosen wait.
