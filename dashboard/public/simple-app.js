@@ -4,6 +4,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const stamp=d=>d?new Date(d).toLocaleString("pt-BR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
 const tabs={dashboard:"Dashboard",clients:"Clientes",overview:"Visão geral",conversations:"Conversas",prospects:"Prospecção",approvals:"Aprovações",connections:"Conexões",training:"Treinamento da IA",credits:"Créditos",settings:"Configurações"};
 let platformContext={role:"client",name:"Meu espaço"},clientList=[],creditState=null,creditRequests=[],clientSearch="",clientStatusFilter="all",trainingState=null,offerAbState=null,trainingChats=[],trainingSelection=new Set(),trainingMode="all",trainingAllConfirmed=false,trainingBusy=false,clientAccess="",demoLoginCredentials=null;
+let initialPageLoading=true,initialPageError='',pageLoadSequence=0,loadedViews=new Set();
 let workspaceInitialized=false,masterMetrics=null,masterCreateOpen=false;
 let billingReminderOpen=false,billingReminderDismissed=false,billingDemoExhausted=false,billingDemoStep=0,billingDemoPackage='',billingLastChecked=0;
 let billingCheckoutReturn=null;
@@ -146,7 +147,17 @@ function confirmInApp({title,description,confirmLabel='Confirmar',fields='',dang
  });
 }
 
-function nav(viewName){if(view==='training'&&viewName!=='training')interviewStopVoice();n('');if(platformContext.role==="master"&&!["dashboard","clients","credits","settings"].includes(viewName))viewName="overview";if((viewName==="clients"||viewName==="dashboard")&&platformContext.role!=="master")viewName="overview";if(!tabs[viewName])viewName=platformContext.role==="master"?"dashboard":"overview";if(viewName==="overview"&&platformContext.role==="master")viewName="dashboard";view=viewName;location.hash="/"+view;render();if(platformContext.role==="master"){if(view==="clients")loadClients();if(view==="dashboard")loadMasterMetrics();return;}if(view==="connections"){if(!qrOpening)refreshWa();}if(view==="prospects"){loadProspects();loadCalendar();loadScope();}if(view==="conversations")loadChats();if(view==="overview")loadKanban();if(view==="clients")loadClients();if(view==="training")loadTraining();if(view==="credits")loadCredits();if(view==="settings")void reload();if(view==="approvals")loadApprovals();}
+function nav(viewName){
+ if(!workspaceInitialized)return;
+ if(view==='training'&&viewName!=='training')interviewStopVoice();
+ n('');
+ if(platformContext.role==='master'&&!['dashboard','clients','credits','settings'].includes(viewName))viewName='dashboard';
+ if(platformContext.role!=='master'&&['dashboard','clients'].includes(viewName))viewName='overview';
+ if(!tabs[viewName])viewName=platformContext.role==='master'?'dashboard':'overview';
+ view=viewName;location.hash='/'+view;
+ if(!loadedViews.has(view)){initialPageLoading=true;initialPageError='';}
+ render();void reload();
+}
 
 function glyph(key){
  if(globalThis.ProspectorIcons&&key!=="approvals")return globalThis.ProspectorIcons.svg(key);
@@ -219,8 +230,8 @@ function maybeOpenBillingReminder(){
  billingReminderOpen=true;render();
 }
 function shell(){
- const active=tabs[view]||tabs.overview,connected=!!wa?.connected;
- root.innerHTML='<div class="shell'+(view==='conversations'?' conversations-shell':'')+'"><div class="scrim" data-action="close-menu"></div><aside id="side" class="side" aria-label="Menu principal"><div class="brand"><span class="brand-mark">p<span>.</span></span><div><strong>prospector<span class="accent">.</span></strong><small>BY CONSECOM BRASIL</small></div><button class="side-close" data-action="close-menu" aria-label="Fechar menu">'+glyph('close')+'</button></div><div class="side-label">WORKSPACE</div><nav aria-label="Navegação principal">'+Object.entries(tabs).filter(([key])=>platformContext.role==="master"?["dashboard","clients","credits","settings"].includes(key):!["dashboard","clients"].includes(key)).map(([key,label])=>'<button type="button" class="nav '+(view===key?'active':'')+'" data-tab="'+key+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+(view===key?'aria-current="page"':'')+'>'+glyph(key)+'<span>'+label+'</span>'+(view===key?'<span class="nav-indicator"></span>':'')+'</button>').join('')+'</nav><div class="side-spacer"></div><div class="side-panel"><span class="side-panel-label">STATUS DA OPERAÇÃO</span><div class="side-status"><span class="pulse '+(connected?'ok':'')+'"></span><div><strong>'+(platformContext.role==='master'?'Painel master':connected?'WhatsApp conectado':'WhatsApp pendente')+'</strong><small>'+(platformContext.role==='master'?'Gestão de clientes e acessos':connected?'Sessão sincronizada':'Confira em Conexões')+'</small></div></div><p>'+(platformContext.role==='master'?'Abra uma conta de cliente para acessar sua operação.':'Acompanhe conexões, conversas e oportunidades.')+'</p>'+(platformContext.canSwitchWorkspace?'<button type="button" class="workspace-switch-button sidebar-switch" data-action="switch-workspace">'+(platformContext.role==='master'?'Ir para Produção':'Ir para Master')+'</button>':'')+'</div><div class="side-footer"><span class="brand-min">C.</span><div><strong>'+esc(platformContext.name)+'</strong><small>'+(platformContext.role==='master'?'Painel master':'Espaço do cliente')+'</small></div></div></aside><div class="body"><header class="top"><div class="top-left"><button class="hamburger icon-button" data-action="menu" aria-label="Abrir menu">'+glyph('menu')+'</button><div class="top-title"><span class="eyebrow">WORKSPACE / '+esc(active.toUpperCase())+'</span><h1>'+esc(active)+'</h1></div></div><div class="top-right"><span class="status-chip '+(connected?'online':'')+'"><span class="pulse '+(connected?'ok':'')+'"></span><span>'+(platformContext.role==='master'?'Administração':connected?'WhatsApp online':'Desconectado')+'</span></span>'+(platformContext.canSwitchWorkspace?'<button type="button" class="workspace-switch-button" data-action="switch-workspace">'+(platformContext.role==='master'?'Ir para Produção':'Ir para Master')+'</button>':'')+(platformContext.role!=="master"&&!connected?'<button class="wa-inline-connect" type="button" data-action="reconnect-qr">'+glyph('connections')+' Conectar</button>':'')+'<button class="account-logout" type="button" data-action="logout-client" aria-label="Sair da conta">Sair</button><span class="useravatar" aria-hidden="true">'+esc((platformContext.name||'P').trim().charAt(0).toUpperCase()||'P')+'</span></div></header><div class="main-wrap">'+whatsappNotice()+'<div id="notice" class="notice '+(notice?'':'hidden')+'" role="status">'+esc(notice)+'</div><main class="content" id="view" aria-label="'+esc(active)+'"></main><footer class="main-footer"><span>PROSPECTOR / CONSECOM BRASIL</span><span>Ambiente privado · Dados sob sua gestão</span></footer></div></div></div>'+franciscaWidget()+activationModal()+franciscaOnboarding()+billingOfferDialog();
+ const active=tabs[view]||tabs.overview,connected=!!wa?.connected,waUnknown=!wa||wa.status==='ERROR';
+ root.innerHTML='<div class="shell'+(view==='conversations'?' conversations-shell':'')+'"><div class="scrim" data-action="close-menu"></div><aside id="side" class="side" aria-label="Menu principal"><div class="brand"><span class="brand-mark">p<span>.</span></span><div><strong>prospector<span class="accent">.</span></strong><small>BY CONSECOM BRASIL</small></div><button class="side-close" data-action="close-menu" aria-label="Fechar menu">'+glyph('close')+'</button></div><div class="side-label">WORKSPACE</div><nav aria-label="Navegação principal">'+Object.entries(tabs).filter(([key])=>platformContext.role==="master"?["dashboard","clients","credits","settings"].includes(key):!["dashboard","clients"].includes(key)).map(([key,label])=>'<button type="button" class="nav '+(view===key?'active':'')+'" data-tab="'+key+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+(view===key?'aria-current="page"':'')+'>'+glyph(key)+'<span>'+label+'</span>'+(view===key?'<span class="nav-indicator"></span>':'')+'</button>').join('')+'</nav><div class="side-spacer"></div><div class="side-panel"><span class="side-panel-label">STATUS DA OPERAÇÃO</span><div class="side-status"><span class="pulse '+(connected?'ok':'')+'"></span><div><strong>'+(platformContext.role==='master'?'Painel master':connected?'WhatsApp conectado':waUnknown?'Verificando WhatsApp':'WhatsApp pendente')+'</strong><small>'+(platformContext.role==='master'?'Gestão de clientes e acessos':connected?'Sessão sincronizada':waUnknown?'Consultando conexão':'Confira em Conexões')+'</small></div></div><p>'+(platformContext.role==='master'?'Abra uma conta de cliente para acessar sua operação.':'Acompanhe conexões, conversas e oportunidades.')+'</p>'+(platformContext.canSwitchWorkspace?'<button type="button" class="workspace-switch-button sidebar-switch" data-action="switch-workspace">'+(platformContext.role==='master'?'Ir para Produção':'Ir para Master')+'</button>':'')+'</div><div class="side-footer"><span class="brand-min">C.</span><div><strong>'+esc(platformContext.name)+'</strong><small>'+(platformContext.role==='master'?'Painel master':'Espaço do cliente')+'</small></div></div></aside><div class="body"><header class="top"><div class="top-left"><button class="hamburger icon-button" data-action="menu" aria-label="Abrir menu">'+glyph('menu')+'</button><div class="top-title"><span class="eyebrow">WORKSPACE / '+esc(active.toUpperCase())+'</span><h1>'+esc(active)+'</h1></div></div><div class="top-right"><span class="status-chip '+(connected?'online':'')+'"><span class="pulse '+(connected?'ok':'')+'"></span><span>'+(platformContext.role==='master'?'Administração':connected?'WhatsApp online':waUnknown?'Verificando conexão':'Desconectado')+'</span></span>'+(platformContext.canSwitchWorkspace?'<button type="button" class="workspace-switch-button" data-action="switch-workspace">'+(platformContext.role==='master'?'Ir para Produção':'Ir para Master')+'</button>':'')+(platformContext.role!=="master"&&!connected&&!waUnknown?'<button class="wa-inline-connect" type="button" data-action="reconnect-qr">'+glyph('connections')+' Conectar</button>':'')+'<button class="account-logout" type="button" data-action="logout-client" aria-label="Sair da conta">Sair</button><span class="useravatar" aria-hidden="true">'+esc((platformContext.name||'P').trim().charAt(0).toUpperCase()||'P')+'</span></div></header><div class="main-wrap">'+whatsappNotice()+'<div id="notice" class="notice '+(notice?'':'hidden')+'" role="status">'+esc(notice)+'</div><main class="content" id="view" aria-label="'+esc(active)+'"></main><footer class="main-footer"><span>PROSPECTOR / CONSECOM BRASIL</span><span>Ambiente privado · Dados sob sua gestão</span></footer></div></div></div>'+franciscaWidget()+activationModal()+franciscaOnboarding()+billingOfferDialog();
 }
 
 
@@ -1281,6 +1292,10 @@ function render(){
  const selection=wasTyping?[oldInput.selectionStart,oldInput.selectionEnd]:null;
  shell();
  const el=q("#view");
+ if(!loadedViews.has(view)&&(initialPageLoading||initialPageError)){
+  el.innerHTML='<section class="panel page-load-state" role="'+(initialPageError?'alert':'status')+'"><h3>'+(initialPageError?'Não foi possível carregar '+esc(tabs[view]):'Carregando '+esc(tabs[view])+'…')+'</h3><p>'+(initialPageError?esc(initialPageError):'Buscando os dados do seu espaço.')+'</p>'+(initialPageError?'<button type="button" class="secondary compact" data-action="refresh">Tentar novamente</button>':'<span class="page-load-track" aria-hidden="true"></span>')+'</section>';
+  return;
+ }
  el.innerHTML={dashboard:masterDashboard,clients:clientsView,overview,conversations,prospects:prospecting,approvals:approvalsView,connections,training:trainingView,credits:creditsView,settings}[view]();
  if(view==='training'){const feed=q('.training-interview-feed');if(feed)feed.scrollTop=feed.scrollHeight;}
  if(view==='conversations'){
@@ -1321,7 +1336,7 @@ async function refreshWa(redraw=true){
    if(view==="conversations"&&((w.connected&&!wasConnected)||sessionListChanged))await loadChats();
   }catch(e){
    const changed=wa?.ok!==false||wa?.message!==e.message;
-   wa={ok:false,status:"ERROR",message:e.message,connected:false};
+   wa={...(wa||{}),ok:false,status:'ERROR',message:e.message};
    qrResult=null;
    if(redraw&&changed)render();
   }
@@ -1345,18 +1360,19 @@ async function refreshConsentPolicy(){
  catch(e){consentPolicy={enforced:true,canDisable:false,policyStatus:'UNKNOWN',message:'Não foi possível verificar a política. A proteção permanece ativa.',policyUrl:'https://whatsappbusiness.com/policy/'};if(view==='settings')render();}
 }
 async function refreshVoiceMetrics(){try{voiceMetrics=await api('/api/ai/voice-metrics');if(view==='settings')render();}catch{voiceMetrics=null;}}
-let chatsInFlight=null;
+let chatsInFlight=null,chatDataLoaded=false;
 async function loadChats(){
  if(chatsInFlight)return chatsInFlight;
  chatsInFlight=(async()=>{
   // Local conversations are immediately usable while the provider synchronizes.
   const local=api('/api/conversations/local').then(r=>{
-   state={...(state||{}),threads:Array.isArray(r.threads)?r.threads:[]};
+   if(!Array.isArray(r.threads))throw Error('Resposta de conversas inválida');
+   chatDataLoaded=true;state={...(state||{}),threads:r.threads};
    if(view==='conversations')render();
   }).catch(()=>{});
   const remote=api('/api/whatsapp/chats').then(r=>{
    const items=Array.isArray(r.items)?r.items:[];
-   if(r.connected||items.length)remoteChats=items;
+   if(r.connected||items.length){chatDataLoaded=true;remoteChats=items;}
    if(view==='conversations')render();
   }).catch(e=>{if(view==='conversations'&&!conversationThreads().length)n('Não foi possível sincronizar o WhatsApp: '+e.message);});
   await Promise.allSettled([local,remote]);
@@ -1488,34 +1504,56 @@ async function loadKanban(){
   if(ticket===kanbanRequestSeq){kanbanLoading=false;kanbanPendingKey='';if(view==='overview')render();}
  }
 }
-let reloadInFlight=null;
+let reloadInFlight=null,reloadView='';
 async function reload(){
- if(reloadInFlight)return reloadInFlight;
- reloadInFlight=reloadCurrentView().finally(()=>{reloadInFlight=null;});
- return reloadInFlight;
+ if(reloadInFlight&&reloadView===view)return reloadInFlight;
+ const ticket=++pageLoadSequence,target=view;
+ reloadView=target;
+ const work=reloadCurrentView(ticket).finally(()=>{if(pageLoadSequence===ticket){reloadInFlight=null;reloadView='';}});
+ reloadInFlight=work;
+ return work;
 }
-async function reloadCurrentView(){
+async function reloadCurrentView(ticket){
  if(!workspaceInitialized){
   try{platformContext=await api('/api/platform/context');workspaceInitialized=true;}
-  catch(e){root.innerHTML='<main class="load-error"><h2>Não foi possível acessar o painel</h2><p>'+esc(e.message)+'</p><button onclick="location.reload()">Tentar novamente</button></main>';return;}
-  if(platformContext.role!=='master'&&view==='clients')view='overview';
+  catch(e){root.innerHTML='<main class="load-error"><h2>Não foi possível acessar o painel</h2><p>'+esc(e.message)+'</p><button type="button" data-action="retry-workspace">Tentar novamente</button></main>';return;}
+  if(platformContext.role!=='master'&&['clients','dashboard'].includes(view))view='overview';
   if(platformContext.role==='master'&&(!location.hash||!['dashboard','clients','credits','settings'].includes(view)))view='dashboard';
-  render();
+  history.replaceState(null,'',location.pathname+location.search+'#/'+view);
+  reloadView=view;
  }
+ const target=view;
  lastRefresh=Date.now();
+ initialPageLoading=!loadedViews.has(target);initialPageError='';
+ if(initialPageLoading)render();
  try{
-  if(platformContext.role==='master'){await Promise.all([loadClients(),loadMasterMetrics()]);render();return;}
-  // Critical path is only the active screen. No training/billing/full CRM gate.
-  if(view==='overview'){await loadKanban();return;}
-  if(view==='conversations'){await loadChats();return;}
-  if(view==='training'){await loadTraining();return;}
-  if(view==='credits'){await loadCredits();return;}
-  if(view==='prospects'){await Promise.allSettled([loadProspects(),loadCalendar(),loadScope()]);return;}
-  if(view==='approvals'){await loadApprovals();return;}
-  if(view==='connections'){await refreshWa();return;}
-  if(view==='settings'){await Promise.allSettled([api('/api/state').then(x=>{state=x;if(view==='settings')render();}),loadOutreachHours(),refreshAI(),refreshConsentPolicy(),refreshVoiceMetrics()]);return;}
-  state=await api('/api/state');render();
- }catch(e){n(e.message);}
+  if(platformContext.role==='master'){
+   if(target==='dashboard')await loadMasterMetrics();
+   else if(target==='clients'||target==='credits')await Promise.all([loadClients(),loadMasterMetrics()]);
+  }else if(target==='overview')await loadKanban();
+  else if(target==='conversations')await loadChats();
+  else if(target==='training')await loadTraining();
+  else if(target==='credits')await loadCredits();
+  else if(target==='prospects')await Promise.allSettled([loadProspects(),loadCalendar(),loadScope()]);
+  else if(target==='approvals')await loadApprovals();
+  else if(target==='connections')await refreshWa();
+  else if(target==='settings')await Promise.allSettled([api('/api/state').then(x=>{state=x;}),loadOutreachHours()]);
+  if(ticket!==pageLoadSequence||target!==view)return;
+  // Never render uninitialized data as a real empty business account.
+  const failure=target==='overview'&&!kanban?(kanbanError||'Indicadores indisponíveis'):
+    target==='approvals'&&!approvalData?(approvalListError||'Aprovações indisponíveis'):
+    target==='prospects'&&!prospects?(prospectError||'Prospecção indisponível'):
+    target==='training'&&!trainingState?'Treinamento indisponível':
+    target==='credits'&&platformContext.role!=='master'&&!platformContext.unlimited&&!creditState?'Créditos indisponíveis':
+    target==='dashboard'&&!masterMetrics?'Indicadores indisponíveis':
+    target==='clients'&&!masterMetrics?'Dados de clientes indisponíveis':
+    target==='settings'&&platformContext.role!=='master'&&!state?.settings?'Configurações indisponíveis':
+    target==='connections'&&(!wa||wa.status==='ERROR')?'Não foi possível consultar a conexão do WhatsApp':
+    target==='conversations'&&!chatDataLoaded?'Não foi possível carregar as conversas':'';
+  if(failure&&!loadedViews.has(target))initialPageError=failure;
+  else loadedViews.add(target);
+ }catch(e){if(ticket===pageLoadSequence&&target===view){initialPageError=e.message;n(e.message);}}
+ finally{if(ticket===pageLoadSequence&&target===view){initialPageLoading=false;render();}}
 }
 document.addEventListener("click",async ev=>{
  const el=ev.target.closest("[data-tab],[data-action],[data-thread],[data-filter],[data-kanban-chat]");if(!el)return;
@@ -1534,6 +1572,7 @@ document.addEventListener("click",async ev=>{
  if(el.dataset.thread){selectedThread=el.dataset.thread;messages=[];render();return;}
  if(el.dataset.filter){prospectFilter=el.dataset.filter;selectedLeadIds.clear();approachPreview=null;await loadProspects();return;}
  const action=el.dataset.action;
+ if(action==='retry-workspace'){void reload();return;}
  try{
   if(await platformAction(action,el))return;
   if(action==='chat-all'||action==='chat-favorites'){favoriteOnly=action==='chat-favorites';render();return;}
@@ -1641,7 +1680,7 @@ document.addEventListener("click",async ev=>{
   if(action==="refresh-kanban"){await loadKanban();if(!kanbanError)n('Kanban atualizado.');return;}
   if(action==="menu"){q("#side")?.classList.toggle("mobile-open");q(".scrim")?.classList.toggle("visible");return;}
   if(action==="close-menu"){q("#side")?.classList.remove("mobile-open");q(".scrim")?.classList.remove("visible");return;}
-  if(action==="refresh"){await reload();n("Dados atualizados.");return;}
+  if(action==="refresh"){await reload();if(!initialPageError)n("Dados atualizados.");return;}
   if(action==="toggle-all"){
    const available=(prospects?.results||[]).filter(p=>p.selectable);
    if(available.length&&available.every(p=>selectedLeadIds.has(p.id)))selectedLeadIds.clear();
@@ -1892,8 +1931,8 @@ setInterval(async()=>{
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&workspaceInitialized)refreshWa()});
 window.addEventListener("online",()=>{if(workspaceInitialized){void refreshWa();void reload();}});
 await reload();
-void refreshWa();
-if(platformContext.role!=='master'&&view!=='credits'&&!creditState)void loadCredits();
+if(workspaceInitialized)void refreshWa();
+if(workspaceInitialized&&platformContext.role!=='master'&&view!=='credits'&&!creditState)void loadCredits();
 
 
 // Close the niche dialog on Escape without changing its priority.
