@@ -9,6 +9,7 @@ import {reserveApproachCredit,settleApproachCredit,availableApproachCredits} fro
 import {APPROACH_CADENCE,chooseApproachInterval,approachDueAt} from './approach-cadence.mjs';
 import {operatorSelected,recordOperatorSelection} from './operator-outreach.mjs';
 import {documentedOptIn} from './outreach-queue.mjs';
+import {approvalNiche,approvalNichePriority} from './lead-approvals.mjs';
 import {recontactDecision,latestOutreachAt,threeMonthsAfter} from './prospecting-recontact.mjs';
 import {insideApproachWindow,isOutboundBusinessDay,prospectingWindowLabel} from './outreach-window.mjs';
 import {isExcludedTestContact} from './test-contact-exclusion.mjs';
@@ -148,6 +149,54 @@ function unsafeSister(sibling,at){
  const due=last?threeMonthsAfter(new Date(last)):null;
  return !!due&&Date.parse(due)>at;
 }
+// Priority only changes ordering of already authorized, eligible recipients.
+function priorityMatch(lead,priority){
+ return !!priority&&approvalNiche(lead.segment).key===priority.key&&documentedOptIn(lead.id||lead.lead_id);
+}
+export function orderNicheCandidates(rows,priority=approvalNichePriority(),matches=priorityMatch){
+ if(!priority)return rows;
+ const first=[],rest=[];
+ for(const lead of rows)(matches(lead,priority)?first:rest).push(lead);
+ return first.concat(rest);
+}
+function priorityCandidates(at,priority){
+ if(!priority)return [];
+ const rows=all("SELECT id,business,city,phone,stage,segment FROM leads WHERE phone IS NOT NULL ORDER BY created_at DESC,id");
+ const byIdentity=new Map();
+ for(const lead of rows){const key=businessIdentity(lead);if(key){if(!byIdentity.has(key))byIdentity.set(key,[]);byIdentity.get(key).push(lead);}}
+ const keys=new Set(),selected=[];
+ for(const lead of rows){
+  if(!['DISCOVERED','NO_INTEREST'].includes(lead.stage)||!priorityMatch(lead,priority)||!eligibleLead(lead.id,'',false,true))continue;
+  const key=businessIdentity(lead);
+  if(key&&(keys.has(key)||(byIdentity.get(key)||[]).some(other=>other.id!==lead.id&&unsafeSister(other,at.getTime()))))continue;
+  selected.push(lead);if(key)keys.add(key);
+ }
+ return selected;
+}
+function nextAutonomousItem(batch,at,remaining){
+ const pending=all("SELECT i.*,l.segment,l.business,l.city FROM prospecting_batch_items i JOIN leads l ON l.id=i.lead_id WHERE i.batch_id=? AND i.status='QUEUED' ORDER BY i.created_at,i.id",batch.id);
+ const priority=approvalNichePriority();
+ if(!priority)return pending[0]||null;
+ const preferred=pending.find(row=>priorityMatch({id:row.lead_id,segment:row.segment},priority)&&eligibleLead(row.lead_id,row.id,false,true));
+ if(preferred)return preferred;
+ // The active batch may not contain this niche. Add at most one valid lead at
+ // a time, preserving all queued rows and the existing daily budget/cadence.
+ if(remaining>0){
+  const candidate=priorityCandidates(at,priority)[0];
+  if(candidate){
+   const inserted=tx(()=>{
+    if(currentBatch()?.id!==batch.id||approvalNichePriority()?.key!==priority.key||!documentedOptIn(candidate.id)||!eligibleLead(candidate.id,'',false,true))return null;
+    const itemId=id();
+    const changed=run("INSERT OR IGNORE INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,created_at) VALUES(?,?,?,?,'QUEUED',?)",itemId,batch.id,candidate.id,candidate.phone,now()).changes;
+    if(!changed)return null;
+    audit('APPROACH_NICHE_PRIORITY_QUEUED',candidate.id,{batchId:batch.id,niche:priority.key});
+    return one('SELECT * FROM prospecting_batch_items WHERE id=?',itemId);
+   });
+   if(inserted)return inserted;
+  }
+ }
+ return pending[0]||null;
+}
 export function enrollAutonomousApproaches({at=new Date(),maxBatch=100}={}){
  if(ownerProspectionPaused())return {status:'PAUSED_BY_OWNER'};
  if(getSetting('autonomous_outreach_enabled',false)!==true)return {status:'DISABLED'};
@@ -159,7 +208,7 @@ export function enrollAutonomousApproaches({at=new Date(),maxBatch=100}={}){
  if(remaining<=0)return {status:'DAILY_LIMIT'};
  maxBatch=Math.min(Number(maxBatch)||100,100,remaining);
  const atMs=at.getTime();
- const rows=all("SELECT id,business,city,phone,stage,contact_permission FROM leads WHERE phone IS NOT NULL ORDER BY created_at DESC LIMIT 6000");
+ const rows=orderNicheCandidates(all("SELECT id,business,city,phone,stage,contact_permission,segment FROM leads WHERE phone IS NOT NULL ORDER BY created_at DESC LIMIT 6000"));
  const byIdentity=new Map();
  for(const lead of rows){const key=businessIdentity(lead);if(key){if(!byIdentity.has(key))byIdentity.set(key,[]);byIdentity.get(key).push(lead);}}
  const selected=[],keys=new Set();
@@ -204,7 +253,10 @@ export function preloadApproachQueue({at=new Date(),maxBatch=100}={}){
  if(remaining<=0)return {status:'DAILY_LIMIT'};
  maxBatch=Math.min(Number(maxBatch)||100,100,remaining);
  const atMs=at.getTime();
- const rows=all("SELECT id,business,city,phone,stage,contact_permission FROM leads WHERE phone IS NOT NULL AND created_at>=? ORDER BY created_at DESC LIMIT 3000",new Date(atMs-18*3600_000).toISOString());
+ const priority=approvalNichePriority();
+ const recent=all("SELECT id,business,city,phone,stage,contact_permission,segment FROM leads WHERE phone IS NOT NULL AND created_at>=? ORDER BY created_at DESC LIMIT 3000",new Date(atMs-18*3600_000).toISOString());
+ const prioritized=priorityCandidates(at,priority),seen=new Set(prioritized.map(l=>l.id));
+ const rows=prioritized.concat(recent.filter(l=>!seen.has(l.id)));
  const selected=[];
  for(const lead of rows){
   if(selected.length>=Math.max(1,Math.min(300,Number(maxBatch)||200)))break;
@@ -234,7 +286,8 @@ export async function tickApproachQueue(deps={}){
   if(!insideApproachWindow(new Date(time)))return {status:'OUTSIDE_WINDOW'};
   if(dailyApproachBudget(new Date(time)).remaining===0)return {status:'DAILY_LIMIT',limit:dailyApproachBudget(new Date(time)).limit};
   const clock=one('SELECT last_attempt_ms,last_finished_ms,interval_ms FROM prospecting_send_clock WHERE id=1');
-  const next=one("SELECT * FROM prospecting_batch_items WHERE batch_id=? AND status='QUEUED' ORDER BY created_at,id LIMIT 1",batch.id);
+  const priorityAtSelection=approvalNichePriority()?.key;
+  const next=batch.origin==='AUTONOMOUS'?nextAutonomousItem(batch,new Date(time),dailyApproachBudget(new Date(time)).remaining):one("SELECT * FROM prospecting_batch_items WHERE batch_id=? AND status='QUEUED' ORDER BY created_at,id LIMIT 1",batch.id);
   if(!next){run("UPDATE prospecting_batches SET status='COMPLETED',updated_at=? WHERE id=? AND status='ACTIVE'",now(),batch.id);return {status:'COMPLETED'};}
   if(time<approachDueAt(clock))return {status:'WAITING',remainingMs:approachDueAt(clock)-time};
   if(!eligibleLead(next.lead_id,next.id,false,batch.origin==='AUTONOMOUS')){
@@ -278,6 +331,8 @@ export async function tickApproachQueue(deps={}){
    if(batch.origin==='AUTONOMOUS'&&getSetting('autonomous_outreach_enabled',false)!==true)return false;
    if(one('SELECT status FROM prospecting_batch_items WHERE id=?',next.id)?.status!=='QUEUED')return false;
    if(!eligibleLead(next.lead_id,next.id,false,batch.origin==='AUTONOMOUS'))return false;
+   // Re-evaluate a changed priority before reserving the next transport attempt.
+   if(batch.origin==='AUTONOMOUS'&&priorityAtSelection!==approvalNichePriority()?.key)return false;
    if(rotating&&rotationCursor()!==wa.cursor)return false;
    // Reserve both the attempt and its next random interval atomically. Polling,
    // failures and process restarts never reroll or shorten the chosen wait.
