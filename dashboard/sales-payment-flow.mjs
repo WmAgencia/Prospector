@@ -113,7 +113,7 @@ export function recordReceiptMedia({leadId,jid,sessionId,providerId,mimeType='im
  (francisca?'Comprovante informado pelo cliente — aguardando conferência\nEmpresa: ':'🔎 Arquivo recebido após pedido de PIX — conferir conteúdo e pagamento\nEmpresa: ')+String(lead.business||'').slice(0,100)+
  '\nNome: '+String(lead.name||'não informado').slice(0,100)+'\nContato: '+String(lead.phone||'').slice(0,18)+
  '\nValor total combinado: '+(row.amount_cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'\nEntrada combinada: '+(row.entry_cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+
- '\nReferência do arquivo no WhatsApp: '+providerId+'\nNão há pagamento confirmado. Confira o arquivo original e a movimentação bancária antes de confirmar.\nWhatsApp: https://wa.me/'+String(lead.phone||''),leadId);
+ '\nReferência do arquivo no WhatsApp: '+providerId+'\nNão há venda nem pagamento confirmados. Confira o arquivo original e a movimentação bancária antes de confirmar.\nWhatsApp: https://wa.me/'+String(lead.phone||''),leadId);
  audit('SALES_RECEIPT_RECEIVED_UNVERIFIED',leadId,{mediaType:mimeType,providerId});
  return {recorded:true,status:'RECEIPT_RECEIVED',commerciallyClosed:false,verified:false,reviewRequired:true};
 }
