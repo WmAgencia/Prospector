@@ -23,8 +23,9 @@ export function validCnpj(key){
  const d=digit(n.slice(0,12),[5,4,3,2,9,8,7,6,5,4,3,2]);
  return n.endsWith(String(d)+digit(n.slice(0,12)+d,[6,5,4,3,2,9,8,7,6,5,4,3,2]));
 }
+// The owner explicitly authorizes the configured CNPJ. This is not bank settlement verification.
 export function closingOffer(config,action){
- if(!['entry','full'].includes(action)||config?.mode!=='complete'||!config.methods?.includes('pix')||config.depositPercent!==50||!validCnpj(config.pixKey)||process.env.CONSECOM_PIX_VERIFIED!=='true')return null;
+ if(!['entry','full'].includes(action)||config?.mode!=='complete'||!config.methods?.includes('pix')||config.depositPercent!==50||!validCnpj(config.pixKey)||process.env.CONSECOM_PIX_OWNER_APPROVED!=='true'||String(config.pixKey).replace(/\D/g,'')!==String(process.env.CONSECOM_PIX_KEY||'').replace(/\D/g,''))return null;
  const full=action==='full',amountCents=full?50000:55000,entryCents=full?50000:27500,remainingCents=amountCents-entryCents;
  const text=(full?'O valor integral via Pix fica em R$ 500.':'A entrada é de R$ 275 e os outros R$ 275 ficam para a entrega.')+'\nNosso Pix (CNPJ): '+config.pixKey+(config.pixName?'\nTitular: '+config.pixName:'')+'\nAssim que o pagamento for confirmado e tivermos todas as fotos disponíveis da empresa, iniciamos a produção. Pode enviar o comprovante por aqui.';
  return {amountCents,entryCents,remainingCents,text};
