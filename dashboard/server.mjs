@@ -1057,6 +1057,16 @@ setTimeout(()=>{
  catch(error){console.warn('[prospect workflow]',String(error?.message||error).slice(0,140));}
 },25_000).unref();
 setTimeout(auditApprovedPitchContinuity,15_000).unref();
+if(/^55\d{10,11}$/.test(process.env.PROSPECTOR_TARGET_PITCH_PHONE||'')){
+ setTimeout(async()=>{
+  try{
+   const phone=process.env.PROSPECTOR_TARGET_PITCH_PHONE;
+   const result=await recoverVerifiedUnattemptedPitch({phone,limit:1});
+   const records=all("SELECT p.stage,p.reason,p.followup_status FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id WHERE p.phone=? AND l.phone=?",phone,phone);
+   console.info('[target pitch subject recovery]',JSON.stringify({suffix:phone.slice(-4),...result,records}));
+  }catch(e){console.warn('[target pitch subject recovery]',String(e?.message||e).slice(0,110));}
+ },5000).unref();
+}
 setTimeout(()=>{
  try{console.info('[pitch delivery summary]',JSON.stringify(pitchDeliverySummary()));}
  catch(error){console.warn('[pitch delivery summary]',String(error?.message||error).slice(0,110));}
