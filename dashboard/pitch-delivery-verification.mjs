@@ -283,13 +283,15 @@ export async function reconcilePitchDeliveries({fetchChat=waRequest,limit=4}={})
 // Repair explicit, unprocessed "yes, send the audio" replies when NO media
 // transport was ever attempted. History must include the original text intro
 // and no intervening outbound message. Ambiguity is escalated, never retried.
-export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit=2}={}){
+export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit=2,phone=''}={}){
  const {ownerProspectionPaused}=await import('./prospection-pause.mjs');
  const {conversationAuthorized}=await import('./operator-outreach.mjs');
  if(ownerProspectionPaused())return {state:'PAUSED'};
  const cutoff=new Date(Date.now()-48*3600_000).toISOString();
  const minAge=new Date(Date.now()-90_000).toISOString();
- const rows=all("SELECT p.lead_id,p.greeting_id,p.session_id,p.phone,p.sent_at FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id JOIN threads t ON t.lead_id=p.lead_id WHERE p.stage='SENT' AND p.sent_at>=? AND p.sent_at<? AND t.manual_takeover=0 AND l.stage NOT IN ('INTERESTED','NO_INTEREST','CLOSED_WON') ORDER BY p.sent_at DESC LIMIT 80",cutoff,minAge);
+ if(phone&&!/^55\d{10,11}$/.test(phone))return {state:'INVALID_PHONE',queued:0};
+ const rows=all("SELECT p.lead_id,p.greeting_id,p.session_id,p.phone,p.sent_at FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id JOIN threads t ON t.lead_id=p.lead_id WHERE p.stage='SENT' AND p.sent_at>=? AND p.sent_at<? AND t.manual_takeover=0 AND l.stage NOT IN ('INTERESTED','NO_INTEREST','CLOSED_WON')"+(phone?" AND p.phone=? AND l.phone=?":"")+" ORDER BY p.sent_at DESC LIMIT 80",cutoff,minAge,...(phone?[phone,phone]:[]));
+ if(phone&&rows.length!==1)return {state:'NO_UNIQUE_ELIGIBLE_INTRO',candidates:rows.length,queued:0};
  let queued=0,review=0;
  for(const p of rows){
   if(queued>=Math.max(1,Math.min(3,Number(limit)||2)))break;
