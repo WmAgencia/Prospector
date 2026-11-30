@@ -39,7 +39,7 @@ const parse=x=>{const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(x||''));return
 export function getOutreachHours(){return getSetting('client_outreach_hours',DEFAULT_OUTREACH_HOURS);}
 export function saveOutreachHours({start,end}={}){
  const a=parse(start),b=parse(end);
- if(!Number.isInteger(a)||!Number.isInteger(b)||a<8*60||b>weekdayEndMinutes()||b<=a)throw Error('Escolha horários dentro da janela permitida, com o início anterior ao término.');
+ if(!Number.isInteger(a)||!Number.isInteger(b)||a<8*60||b>weekdayEndMinutes()||b<=a)throw Error('Escolha horários entre 08:00 e '+(weekdayEndMinutes()===1060?'17:40':'17:30')+', com o início anterior ao término.');
  const value={start,end};
  setSetting('client_outreach_hours',value);
  audit('CLIENT_OUTREACH_HOURS_CHANGED',null,{start,end});
