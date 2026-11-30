@@ -53,6 +53,7 @@ import {authorizeCallBridge,processCallBridge,callBridgeStatus} from './francisc
 import {voiceMetricsSummary} from './francisca-call-observability.mjs';
 import {sendOneTimeFranciscaTrial} from './francisca-owner-trial.mjs';
 import {createPulse} from './prospector-pulse.mjs';
+import {archiveOwnedPulsePair} from './pulse-owned-archive.mjs';
 import {managedSessions as pulseManagedSessions} from './waakg-session-registry.mjs';
 import {waRequest,waControlStatus,waOperationalStatus,waSessionList,waCreateSession,waIdentityStatus,waConnect,waGetQR,waDisconnect,selectedWaSession} from './waakg-control.mjs';
 import {gatewayConnectionView,refreshGatewayConnection} from './waakg-live-status.mjs';
@@ -484,6 +485,18 @@ const pulseMonitor=createPulse({list:async()=>pulseManagedSessions(),check:id=>w
 const pulseTimer=setInterval(()=>void pulseMonitor.refresh().catch(()=>{}),180000);
 pulseTimer.unref();
 setTimeout(()=>void pulseMonitor.refresh().catch(()=>{}),10000).unref();
+if(process.env.PROSPECTOR_ARCHIVE_OWN_TEST_PAIR==='2026-11-30-v1'&&(!process.env.PROSPECTOR_TENANT_ID||process.env.PROSPECTOR_TENANT_INTERNAL==='true')){
+ const key='pulse_owned_archive_20261130_v1';
+ setTimeout(async()=>{
+  try{
+   if(getSetting(key,null))return;
+   const result=await archiveOwnedPulsePair({list:()=>pulseManagedSessions(),check:id=>waControlStatus(id),request:waRequest,
+    reserve:()=>tx(()=>{if(getSetting(key,null))return false;setSetting(key,{state:'ATTEMPTED',at:now()});return true;}),
+    record:result=>setSetting(key,{...result,at:now()})});
+   console.info('[pulse archive own pair]',JSON.stringify(result));
+  }catch(e){console.warn('[pulse archive own pair]',JSON.stringify({state:'UNCONFIRMED',reason:String(e.message||e).replace(/\d{10,15}/g,'[redacted]').slice(0,130)}));}
+ },12000).unref();
+}
 async function handler(req,res){
  try{
   securityHeaders(res);
