@@ -82,7 +82,7 @@ let trainingReviewSearch='',trainingShowComposer=false,trainingSetupMinimized=tr
 try{trainingSetupMinimized=sessionStorage.getItem('prospector-setup-compact-v2')!=='0';}catch{}
 let waAccountsLastCheck=0;
 let outreachHours={start:'08:00',end:'17:30'};
-let approvalNicheData=null,approvalNicheKey='',approvalNicheOffset=0,approvalNicheLoading=false,approvalNicheError='',approvalNicheSequence=0;
+let approvalNicheData=null,approvalNicheKey='',approvalNicheOffset=0,approvalNicheLoading=false,approvalNicheError='',approvalNicheSequence=0,approvalNichePriorityBusy=false;
 let approvalData=null,approvalStatus='PENDING',approvalOffset=0,approvalSelection=new Set(),approvalSelectAll=false,approvalExcludedIds=new Set(),approvalSelectionCutoff='',approvalBusy=false,approvalFeedback='';
 let trainingRecordTimeout=null,franciscaOpen=false,franciscaHistory=[],franciscaBusy=false,franciscaAudio=null,franciscaAudioObjectURL=null,franciscaAudioResolve=null,franciscaConversationId=crypto.randomUUID();
 let franciscaVoiceActive=false,franciscaVoiceState='off',franciscaVoiceSession=null,franciscaVoiceFailure='';
@@ -1177,15 +1177,16 @@ async function loadApprovalNiches(){
 function approvalNicheView(){
  const data=approvalNicheData||{folders:[],items:[],folderTotal:0,total:0};
  const folder=(data.folders||[]).find(x=>x.key===approvalNicheKey);
+ const activePriority=data.priority?.key||'';
  const icon='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
- const folders=(data.folders||[]).map(f=>'<button type="button" class="approval-niche-folder '+(f.key===approvalNicheKey?'active':'')+'" data-action="approval-niche-open" data-niche="'+esc(f.key)+'" aria-pressed="'+(f.key===approvalNicheKey)+'"><span class="approval-niche-icon">'+icon+'</span><span class="approval-niche-info"><strong>'+esc(f.label)+'</strong><small>'+f.total.toLocaleString('pt-BR')+' lead(s)</small><small>'+f.pending+' pend. · '+f.authorized+' aut. · '+f.blocked+' bloq.</small></span><span class="approval-niche-arrow" aria-hidden="true">›</span></button>').join('');
+ const folders=(data.folders||[]).map(f=>'<button type="button" class="approval-niche-folder '+(f.key===approvalNicheKey?'active':'')+'" data-action="approval-niche-open" data-niche="'+esc(f.key)+'" aria-pressed="'+(f.key===approvalNicheKey)+'"><span class="approval-niche-icon">'+icon+'</span><span class="approval-niche-info"><strong>'+esc(f.label)+'</strong><small>'+f.total.toLocaleString('pt-BR')+' lead(s)'+(f.key===activePriority?' · Prioritário':'')+'</small><small>'+f.pending+' pend. · '+f.authorized+' aut. · '+f.blocked+' bloq.</small></span><span class="approval-niche-arrow" aria-hidden="true">›</span></button>').join('');
  const items=folder&&data.niche===approvalNicheKey?(data.items||[]).map(l=>'<div class="approval-niche-lead"><div><strong>'+esc(l.business)+'</strong><small>'+esc(l.city||'Cidade não informada')+' · '+esc(l.phone||'')+'</small><small>Segmento cadastrado: '+esc(l.segment||'Não identificado')+'</small></div><span class="approval-status '+(l.approval_status==='AUTHORIZED'?'ok':l.approval_status==='BLOCKED'?'blocked':'')+'">'+(l.approval_status==='AUTHORIZED'?'Autorizado':l.approval_status==='BLOCKED'?'Bloqueado':'Pendente')+'</span></div>').join(''):'';
  return '<section class="panel approval-niches"><div class="approval-niche-heading"><div><span class="kicker">ORGANIZAÇÃO DA BASE</span><h2>Leads por nicho</h2><p>Abra uma pasta para consultar os contatos daquele segmento.</p></div><span class="tag">'+data.total.toLocaleString('pt-BR')+' leads · '+(data.folders||[]).length+' pastas</span></div>'+
  (approvalNicheError?'<p role="alert" class="approval-result">Não foi possível carregar os nichos: '+esc(approvalNicheError)+' <button type="button" class="secondary compact" data-action="approval-niche-refresh">Tentar novamente</button></p>':'')+
  (approvalNicheLoading&&!approvalNicheData?'<p>Carregando nichos...</p>':'<div class="approval-niche-grid">'+(folders||'<p class="settings-small-note">Ainda não há leads para organizar.</p>')+'</div>')+
- (folder?'<div class="approval-niche-detail"><div class="approval-niche-detail-head"><div><h3>'+esc(folder.label)+'</h3><small>'+folder.total+' lead(s)</small></div><button type="button" class="secondary compact" data-action="approval-niche-close">Fechar pasta</button></div>'+
- (approvalNicheLoading?'<p>Carregando contatos...</p>':(items||'<p class="settings-small-note">Nenhum contato nesta página.</p>'))+
- '<div class="approval-pagination"><span>Exibindo '+(data.items?.length?approvalNicheOffset+1:0)+'–'+(approvalNicheOffset+(data.items?.length||0))+' de '+folder.total+'</span><div><button type="button" class="secondary compact" data-action="approval-niche-prev" '+(!approvalNicheOffset||approvalNicheLoading?'disabled':'')+'>Anterior</button><button type="button" class="secondary compact" data-action="approval-niche-next" '+(approvalNicheOffset+40>=folder.total||approvalNicheLoading?'disabled':'')+'>Próxima</button></div></div></div>':'')+
+ (folder?'<div class="approval-niche-modal-backdrop" role="presentation"><section class="approval-niche-modal" role="dialog" aria-modal="true" aria-labelledby="approval-niche-modal-title"><header class="approval-niche-detail-head"><div><span class="kicker">PASTA DE LEADS</span><h3 id="approval-niche-modal-title">'+esc(folder.label)+'</h3><small>'+folder.total+' leads · '+folder.authorized+' autorizados · '+folder.pending+' pendentes</small></div><div class="approval-niche-modal-actions"><button type="button" class="'+(folder.key===activePriority?'secondary':'primary')+' compact" data-action="approval-niche-priority" '+(approvalNichePriorityBusy||!folder.authorized||folder.key==='__unclassified__'?'disabled':'')+'>'+ (folder.key===activePriority?'Remover prioridade':'Priorizar')+'</button><button type="button" class="secondary compact" data-action="approval-niche-close" aria-label="Fechar pasta">Fechar</button></div></header><p class="approval-niche-priority-hint">'+(folder.key===activePriority?'Este nicho tem prioridade na fila automática.':'Priorize os leads autorizados e elegíveis deste nicho na fila automática, sem alterar limites ou aprovações.')+'</p><div class="approval-niche-modal-body">'+
+ (approvalNicheLoading?'<p>Carregando contatos...</p>':(items||'<p class="settings-small-note">Nenhum contato nesta página.</p>'))+'</div>'+
+ '<div class="approval-pagination"><span>Exibindo '+(data.items?.length?approvalNicheOffset+1:0)+'–'+(approvalNicheOffset+(data.items?.length||0))+' de '+folder.total+'</span><div><button type="button" class="secondary compact" data-action="approval-niche-prev" '+(!approvalNicheOffset||approvalNicheLoading?'disabled':'')+'>Anterior</button><button type="button" class="secondary compact" data-action="approval-niche-next" '+(approvalNicheOffset+40>=folder.total||approvalNicheLoading?'disabled':'')+'>Próxima</button></div></div></section></div>':'')+
  '<p class="settings-small-note">A classificação usa o segmento cadastrado. Contatos sem segmento específico ficam em “Sem nicho identificado”; abrir pastas não altera aprovações nem dispara mensagens.</p></section>';
 }
 function approvalsView(){
@@ -1552,12 +1553,23 @@ document.addEventListener("click",async ev=>{
    finally{handoffPending=false;render();}
    return;
   }
+  if(action==='approval-niche-priority'){
+   if(approvalNichePriorityBusy||!approvalNicheKey)return;
+   approvalNichePriorityBusy=true;render();
+   try{
+    const clear=approvalNicheData?.priority?.key===approvalNicheKey;
+    await post('/api/approvals/niches/priority',clear?{clear:true}:{niche:approvalNicheKey});
+    await loadApprovalNiches();n(clear?'Prioridade removida.':'Nicho priorizado na fila automática.');
+   }catch(err){n('Não foi possível alterar a prioridade: '+err.message);}
+   finally{approvalNichePriorityBusy=false;if(view==='approvals')render();}
+   return;
+  }
   if(['approval-niche-open','approval-niche-close','approval-niche-prev','approval-niche-next','approval-niche-refresh'].includes(action)){
    if(action==='approval-niche-open'){approvalNicheKey=el.dataset.niche||'';approvalNicheOffset=0;}
    if(action==='approval-niche-close'){approvalNicheKey='';approvalNicheOffset=0;}
    if(action==='approval-niche-prev')approvalNicheOffset=Math.max(0,approvalNicheOffset-40);
    if(action==='approval-niche-next')approvalNicheOffset+=40;
-   const pending=loadApprovalNiches();render();await pending;if(view==='approvals')render();return;
+   const pending=loadApprovalNiches();render();await pending;if(view==='approvals'){render();if(action==='approval-niche-open')q('[data-action="approval-niche-close"]')?.focus();}return;
   }
   if(action==='approval-filter'){
    approvalStatus=el.dataset.status||'PENDING';approvalOffset=0;approvalSelection.clear();approvalExcludedIds.clear();approvalSelectAll=false;approvalSelectionCutoff='';await loadApprovals();return;
@@ -1867,3 +1879,6 @@ void refreshWa();
 if(platformContext.role!=='master'&&view!=='credits'&&!creditState)void loadCredits();
 if(view==='prospects')await Promise.all([loadCalendar(),loadScope()]);
 if(view==='settings')await loadOutreachHours();
+
+// Close the niche dialog on Escape without changing its priority.
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&view==='approvals'&&approvalNicheKey){approvalNicheKey='';approvalNicheOffset=0;approvalNicheSequence++;approvalNicheLoading=false;render();}});
