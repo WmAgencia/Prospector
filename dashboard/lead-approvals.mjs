@@ -52,10 +52,10 @@ export function setApprovalNichePriority({niche='',clear=false}={}){
  audit('APPROVAL_NICHE_PRIORITY_SET',null,{niche:folder.key,authorized:folder.authorized});
  return {priority};
 }
-export function listApprovalNiches({niche='',limit=40,offset=0}={}){
+export function listApprovalNiches({niche='',limit=40,offset=0}={},classifiedRows=null){
  const size=Number(limit),skip=Number(offset);
  if(!Number.isInteger(size)||size<1||size>100||!Number.isInteger(skip)||skip<0||String(niche).length>300)throw Error('Paginação ou nicho inválido');
- const groups=new Map(),rows=all(BASE_SQL+" ORDER BY l.created_at DESC,l.id");
+ const groups=new Map(),rows=classifiedRows||all(BASE_SQL+" ORDER BY l.created_at DESC,l.id");
  const items=[];
  for(const {contact_permission,...lead} of rows){
   const group=approvalNiche(lead.segment);
@@ -67,17 +67,17 @@ export function listApprovalNiches({niche='',limit=40,offset=0}={}){
  return {folders,total:rows.length,niche,folderTotal:items.length,items:items.slice(skip,skip+size),offset:skip,limit:size,priority:approvalNichePriority()};
 }
 
-export function listLeadApprovals({status='PENDING',limit=40,offset=0}={}){
+export function listLeadApprovals({status='PENDING',limit=40,offset=0}={},classifiedRows=null){
  if(!['PENDING','AUTHORIZED','BLOCKED','ALL'].includes(status))throw Error('Filtro de aprovações inválido');
  const size=Number(limit),skip=Number(offset);
  if(!Number.isInteger(size)||size<1||size>100||!Number.isInteger(skip)||skip<0)throw Error('Paginação inválida');
- const summary=all("SELECT approval_status,COUNT(*) AS quantity FROM ("+BASE_SQL+") GROUP BY approval_status");
  const totals={pending:0,authorized:0,blocked:0};
- for(const row of summary)totals[row.approval_status.toLowerCase()]=row.quantity;
+ if(classifiedRows){for(const row of classifiedRows)totals[row.approval_status.toLowerCase()]++;}
+ else for(const row of all("SELECT approval_status,COUNT(*) AS quantity FROM ("+BASE_SQL+") GROUP BY approval_status"))totals[row.approval_status.toLowerCase()]=row.quantity;
  const total=status==='ALL'?totals.pending+totals.authorized+totals.blocked:totals[status.toLowerCase()];
- const rows=status==='ALL'
-  ?all(BASE_SQL+" ORDER BY l.created_at DESC LIMIT ? OFFSET ?",size,skip)
-  :all("SELECT * FROM ("+BASE_SQL+") WHERE approval_status=? ORDER BY created_at DESC LIMIT ? OFFSET ?",status,size,skip);
+ const rows=classifiedRows?classifiedRows.filter(row=>status==='ALL'||row.approval_status===status).slice(skip,skip+size):status==='ALL'
+  ?all(BASE_SQL+" ORDER BY l.created_at DESC,l.id LIMIT ? OFFSET ?",size,skip)
+  :all("SELECT * FROM ("+BASE_SQL+") WHERE approval_status=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?",status,size,skip);
  return {totals,total,status,limit:size,offset:skip,snapshotAt:new Date().toISOString(),
   items:rows.map(({contact_permission,...lead})=>{
    if(lead.approval_status!=='AUTHORIZED')return lead;
@@ -91,6 +91,13 @@ export function listLeadApprovals({status='PENDING',limit=40,offset=0}={}){
   })};
 }
 
+
+// Initial page: one classification pass, one authenticated HTTP request.
+export function listApprovalDashboard({status='PENDING',limit=40,offset=0,niche='',nicheOffset=0}={}){
+ const rows=all(BASE_SQL+" ORDER BY l.created_at DESC,l.id");
+ return {approvals:listLeadApprovals({status,limit,offset},rows),
+  niches:listApprovalNiches({niche,limit,offset:nicheOffset},rows)};
+}
 
 // Fast curation: the button is an authenticated operator's declaration, NOT an
 // independently verified WhatsApp opt-in. Every selected lead gets a distinct audit
