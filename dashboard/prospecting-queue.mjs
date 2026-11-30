@@ -6,12 +6,12 @@ import {db,id,one,all,run,tx,now,audit,getSetting,setSetting,getThread,addMessag
 import {daySP} from './radar.mjs';
 import {dailyApproachBudget} from './daily-approach-limit.mjs';
 import {reserveApproachCredit,settleApproachCredit,availableApproachCredits} from './tenant-credits.mjs';
-import {APPROACH_CADENCE,chooseApproachInterval,approachDueAt} from './approach-cadence.mjs';
+import {APPROACH_CADENCE,chooseApproachInterval,approachDueAt,distributedIntervalMs,distributedDueAt} from './approach-cadence.mjs';
 import {operatorSelected,recordOperatorSelection} from './operator-outreach.mjs';
 import {documentedOptIn} from './outreach-queue.mjs';
 import {approvalNiche,approvalNichePriority} from './lead-approvals.mjs';
 import {recontactDecision,latestOutreachAt,threeMonthsAfter} from './prospecting-recontact.mjs';
-import {insideApproachWindow,isOutboundBusinessDay,prospectingWindowLabel} from './outreach-window.mjs';
+import {insideApproachWindow,isOutboundBusinessDay,prospectingWindowLabel,distributedApproaches,effectiveApproachMinutes} from './outreach-window.mjs';
 import {isExcludedTestContact} from './test-contact-exclusion.mjs';
 import {greetingForProspect,registerGreeting} from './prospecting-introduction.mjs';
 import {reserveTextReceipt,acceptTextReceipt,unknownTextReceipt,extractTextMessageId} from './prospecting-text-receipts.mjs';
@@ -38,6 +38,8 @@ if(!db.prepare('PRAGMA table_info(prospecting_send_clock)').all().some(c=>c.name
 // Crash safety: an interrupted network send may have been delivered.
 run("UPDATE prospecting_batch_items SET status='UNKNOWN',error='Processo interrompido; conferir no WhatsApp' WHERE status='SENDING'");
 
+function currentInterval(at,clock){if(!distributedApproaches())return clock.interval_ms;const w=effectiveApproachMinutes(at);return distributedIntervalMs(w.start,w.end,dailyApproachBudget(at).limit);}
+function currentDueAt(at,clock){return distributedApproaches()?distributedDueAt(clock,currentInterval(at,clock)):approachDueAt(clock);}
 function eligibleLead(leadId,ignoreQueueItemId='',operatorApproved=false,automaticApproved=false){
  const l=one("SELECT id,business,phone,stage,contact_permission FROM leads WHERE id=?",leadId);
  if(!l||!l.phone||isExcludedTestContact(l.phone))return null;
@@ -46,7 +48,7 @@ function eligibleLead(leadId,ignoreQueueItemId='',operatorApproved=false,automat
  // Production safeguard: public business contact details and operator selection
  // are NOT evidence of WhatsApp marketing permission. Validate again at send time.
  // Abordagem fria liberada pelo operador dispensa opt-in prévio (nome vem da empresa).
- if(requiresDocumentedOptIn()&&!documentedOptIn(l.id))return null;
+ if((requiresDocumentedOptIn()||distributedApproaches())&&!documentedOptIn(l.id))return null;
  if(!documentedOptIn(l.id)&&!operatorApproved&&!automaticApproved&&!(ignoreQueueItemId&&operatorSelected(l.id)))return null;
  if(one('SELECT phone FROM suppressions WHERE phone=?',l.phone))return null;
 
@@ -102,7 +104,7 @@ export function approachQueueStatus(){
  const unknown=one("SELECT COUNT(*) AS n FROM prospecting_batch_items WHERE status='UNKNOWN'")?.n||0;
  const sent=one("SELECT COUNT(*) AS n FROM prospecting_batch_items WHERE status='SENT'")?.n||0;
  return {active:!!b,batchId:b?.id||null,origin:b?.origin||null,automaticEnabled:getSetting('autonomous_outreach_enabled',false)===true,startDate:process.env.PROSPECTOR_APPROACH_START_DATE||null,window:prospectingWindowLabel(),waiting,sent,unknown,
-  intervalSeconds:clock.interval_ms/1000,cadence:APPROACH_CADENCE,senderRotation:{mode:'round_robin',sessions:managedSessions().length,lastSession:rotationCursor()},nextEarliestAt:b&&waiting?new Date(Math.max(Date.now(),approachDueAt(clock))).toISOString():null,
+  intervalSeconds:currentInterval(new Date(),clock)/1000,cadence:distributedApproaches()?{mode:'distributed',measuredFrom:'previous_attempt_finished',intervalSeconds:currentInterval(new Date(),clock)/1000}:APPROACH_CADENCE,senderRotation:{mode:'round_robin',sessions:managedSessions().length,lastSession:rotationCursor()},nextEarliestAt:b&&waiting?new Date(Math.max(Date.now(),currentDueAt(new Date(),clock))).toISOString():null,
   status:b?.status||'IDLE',dailyBudget:dailyApproachBudget(),availableCredits:availableApproachCredits(),repliesIndependent:true,requiresDocumentedOptIn:requiresDocumentedOptIn(),requiresOperatorApproval:false};
 }
 export function enqueueApprovedApproaches(input={}){
@@ -289,7 +291,8 @@ export async function tickApproachQueue(deps={}){
   const priorityAtSelection=approvalNichePriority()?.key;
   const next=batch.origin==='AUTONOMOUS'?nextAutonomousItem(batch,new Date(time),dailyApproachBudget(new Date(time)).remaining):one("SELECT * FROM prospecting_batch_items WHERE batch_id=? AND status='QUEUED' ORDER BY created_at,id LIMIT 1",batch.id);
   if(!next){run("UPDATE prospecting_batches SET status='COMPLETED',updated_at=? WHERE id=? AND status='ACTIVE'",now(),batch.id);return {status:'COMPLETED'};}
-  if(time<approachDueAt(clock))return {status:'WAITING',remainingMs:approachDueAt(clock)-time};
+  const due=currentDueAt(new Date(time),clock);
+  if(time<due)return {status:'WAITING',remainingMs:due-time};
   if(!eligibleLead(next.lead_id,next.id,false,batch.origin==='AUTONOMOUS')){
    run("UPDATE prospecting_batch_items SET status='SKIPPED',error='Elegibilidade alterada',attempt_at=? WHERE id=?",now(),next.id);
    return {status:'SKIPPED'};
@@ -325,7 +328,7 @@ export async function tickApproachQueue(deps={}){
    if(!currentBatch()||currentBatch().id!==batch.id)return false;
    const latest=one('SELECT last_attempt_ms,last_finished_ms,interval_ms FROM prospecting_send_clock WHERE id=1');
    const nowMs=currentTime();
-   if(nowMs<approachDueAt(latest)||!insideApproachWindow(new Date(nowMs)))return false;
+   if(nowMs<currentDueAt(new Date(nowMs),latest)||!insideApproachWindow(new Date(nowMs)))return false;
    if(dailyApproachBudget(new Date(nowMs)).remaining===0)return false;
    if(batch.origin==='AUTONOMOUS'&&getSetting('paused',true))return false;
    if(batch.origin==='AUTONOMOUS'&&getSetting('autonomous_outreach_enabled',false)!==true)return false;
@@ -337,7 +340,7 @@ export async function tickApproachQueue(deps={}){
    if(rotating&&rotationCursor()!==wa.cursor)return false;
    // Reserve both the attempt and its next random interval atomically. Polling,
    // failures and process restarts never reroll or shorten the chosen wait.
-   run('UPDATE prospecting_send_clock SET last_attempt_ms=?,interval_ms=? WHERE id=1',nowMs,chooseApproachInterval(latest.interval_ms));
+   run('UPDATE prospecting_send_clock SET last_attempt_ms=?,interval_ms=? WHERE id=1',nowMs,distributedApproaches()?currentInterval(new Date(nowMs),latest):chooseApproachInterval(latest.interval_ms));
    bindLeadSession(next.lead_id,session);
    if(rotating)advanceRotation(session);
    run("UPDATE prospecting_batch_items SET status='SENDING',attempt_at=? WHERE id=? AND status='QUEUED'",new Date(nowMs).toISOString(),next.id);
