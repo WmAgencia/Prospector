@@ -91,23 +91,12 @@ export async function receiveWebhook(req){
   if(lead){
    const francisca=franciscaClosingEnabled()&&franciscaPortfolioAudioSent(franciscaIntroductionStatus(lead.id));
    const caption=String(data.caption||data.content?.caption||data.content?.text||(typeof data.content==='string'?data.content:'')||'');
-   const previous=one("SELECT m.body FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='in' ORDER BY m.rowid DESC LIMIT 1",lead.id);
-   const receiptClaimed=claimedReceipt(caption)||(!caption&&claimedReceipt(previous?.body));
+   const previous=one("SELECT m.body,m.at FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='in' ORDER BY m.rowid DESC LIMIT 1",lead.id);
+   const receiptClaimed=claimedReceipt(caption)||(!caption&&Date.now()-Date.parse(previous?.at)<300000&&claimedReceipt(previous?.body));
    const receipt=recordReceiptMedia({leadId:lead.id,jid,sessionId:sid,providerId:unique,mimeType:mediaType,francisca,receiptClaimed});
    if(francisca&&receipt.reason==='UNCLASSIFIED_MEDIA')return {status:200,body:{accepted:true,mediaUnclassified:true,paymentVerified:false}};
    if(receipt.recorded){
-    // One acknowledgement for the receipt event. Delivery is never retried
-    // if WhatsApp acceptance is uncertain.
-    const acknowledgement=francisca?'Maravilha! Vou encaminhar o comprovante para conferência. Se ainda não enviou as fotos da empresa, pode mandar por aqui.':'Recebi seu arquivo e vou encaminhar para conferência. Se for o comprovante de pagamento, o responsável vai verificar e continuar com você por aqui.';
-    try{
-     const delivered=await waRequest('/api/messages/'+encodeURIComponent(sid)+'/'+encodeURIComponent(jid)+'/send',
-      {method:'POST',data:{message:{text:acknowledgement}}});
-     if(delivered?.status===true){
-      const thread=getThread(lead.id,jid);
-      addMessage({threadId:thread.id,providerId:'receipt-ack:'+unique,direction:'out',body:acknowledgement,status:'sent'});
-      audit('RECEIPT_ACKNOWLEDGED',lead.id,{sent:true});
-     }else audit('RECEIPT_ACK_UNKNOWN',lead.id,{reason:'TRANSPORT_UNCONFIRMED'});
-    }catch(error){audit('RECEIPT_ACK_UNKNOWN',lead.id,{reason:'TRANSPORT_UNCERTAIN'});}
+    await acknowledgeReceipt({leadId:lead.id,sid,jid,unique,francisca});
     return {status:200,body:{accepted:true,mediaPendingReview:true,commerciallyClosed:false,paymentVerified:false}};
    }
   }
@@ -120,7 +109,37 @@ export async function receiveWebhook(req){
  }
  const text=typeof data.content==="string"?data.content:typeof data.content?.text==="string"?data.content.text:"";
  if(!text.trim())return {status:200,body:{accepted:true,ignored:true}};
+ // A labelled receipt message immediately after an otherwise unclassified file can identify it.
+ if(franciscaClosingEnabled()&&claimedReceipt(text)&&!isExplicitOptOut(text)){
+  const lead=one('SELECT id FROM leads WHERE phone=?',String(jid).split('@')[0]);
+  if(lead&&franciscaPortfolioAudioSent(franciscaIntroductionStatus(lead.id))){
+   const media=one("SELECT m.provider_id,m.body,m.at FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='in' ORDER BY m.rowid DESC LIMIT 1",lead.id);
+   if(media?.body==='[Arquivo recebido — tipo ainda não identificado]'&&media.provider_id?.startsWith(sid+':')&&Date.now()-Date.parse(media.at)<300000){
+    const receipt=recordReceiptMedia({leadId:lead.id,jid,sessionId:sid,providerId:media.provider_id,mimeType:'document',francisca:true,receiptClaimed:true});
+    if(receipt.recorded){
+     recordInboundTranscript({sessionId:sid,jid,unique,content:text});
+     await acknowledgeReceipt({leadId:lead.id,sid,jid,unique:media.provider_id,francisca:true});
+     return {status:200,body:{accepted:true,mediaPendingReview:true,paymentVerified:false}};
+    }
+   }
+  }
+ }
  return recordInboundTranscript({sessionId:sid,jid,unique,content:text});
+}
+async function acknowledgeReceipt({leadId,sid,jid,unique,francisca}){
+    // One acknowledgement for the receipt event. Delivery is never retried
+    // if WhatsApp acceptance is uncertain.
+    const acknowledgement=francisca?'Maravilha! Vou encaminhar o comprovante para conferência. Se ainda não enviou as fotos da empresa, pode mandar por aqui.':'Recebi seu arquivo e vou encaminhar para conferência. Se for o comprovante de pagamento, o responsável vai verificar e continuar com você por aqui.';
+    try{
+     const delivered=await waRequest('/api/messages/'+encodeURIComponent(sid)+'/'+encodeURIComponent(jid)+'/send',
+      {method:'POST',data:{message:{text:acknowledgement}}});
+     if(delivered?.status===true){
+      const thread=getThread(leadId,jid);
+      addMessage({threadId:thread.id,providerId:'receipt-ack:'+unique,direction:'out',body:acknowledgement,status:'sent'});
+      audit('RECEIPT_ACKNOWLEDGED',leadId,{sent:true});
+     }else audit('RECEIPT_ACK_UNKNOWN',leadId,{reason:'TRANSPORT_UNCONFIRMED'});
+    }catch(error){audit('RECEIPT_ACK_UNKNOWN',leadId,{reason:'TRANSPORT_UNCERTAIN'});}
+
 }
 export function recordInboundTranscript({sessionId:sid,jid,unique,content:text,source='TEXT'}={}){
  if(!/^\d{10,15}@s\.whatsapp\.net$/.test(jid||'')||!String(unique||'').includes(':'))return {status:400,body:{accepted:false,error:'INVALID_INBOUND'}};
