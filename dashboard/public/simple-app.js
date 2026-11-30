@@ -83,7 +83,9 @@ try{trainingSetupMinimized=sessionStorage.getItem('prospector-setup-compact-v2')
 let waAccountsLastCheck=0;
 let outreachHours={start:'08:00',end:'17:30'};
 let approvalNicheData=null,approvalNicheKey='',approvalNicheOffset=0,approvalNicheLoading=false,approvalNicheError='',approvalNicheSequence=0,approvalNichePriorityBusy=false;
+let approvalListLoading=false,approvalListError='',approvalListSequence=0;
 let approvalData=null,approvalStatus='PENDING',approvalOffset=0,approvalSelection=new Set(),approvalSelectAll=false,approvalExcludedIds=new Set(),approvalSelectionCutoff='',approvalBusy=false,approvalFeedback='';
+try{const storedApprovalStatus=sessionStorage.getItem('prospector-approval-status');if(['PENDING','AUTHORIZED','BLOCKED'].includes(storedApprovalStatus))approvalStatus=storedApprovalStatus;}catch{}
 let trainingRecordTimeout=null,franciscaOpen=false,franciscaHistory=[],franciscaBusy=false,franciscaAudio=null,franciscaAudioObjectURL=null,franciscaAudioResolve=null,franciscaConversationId=crypto.randomUUID();
 let franciscaVoiceActive=false,franciscaVoiceState='off',franciscaVoiceSession=null,franciscaVoiceFailure='';
 let noticeTimer=null,noticeToken=0;
@@ -144,7 +146,7 @@ function confirmInApp({title,description,confirmLabel='Confirmar',fields='',dang
  });
 }
 
-function nav(viewName){if(view==='training'&&viewName!=='training')interviewStopVoice();n('');if(platformContext.role==="master"&&!["dashboard","clients","credits","settings"].includes(viewName))viewName="overview";if((viewName==="clients"||viewName==="dashboard")&&platformContext.role!=="master")viewName="overview";if(!tabs[viewName])viewName=platformContext.role==="master"?"dashboard":"overview";if(viewName==="overview"&&platformContext.role==="master")viewName="dashboard";view=viewName;location.hash="/"+view;render();if(platformContext.role==="master"){if(view==="clients")loadClients();if(view==="dashboard")loadMasterMetrics();return;}if(view==="connections"){if(!qrOpening)refreshWa();}if(view==="prospects"){loadCalendar();loadScope();}if(view==="conversations")loadChats();if(view==="overview")loadKanban();if(view==="clients")loadClients();if(view==="training")loadTraining();if(view==="credits")loadCredits();if(view==="settings")loadOutreachHours();if(view==="approvals")loadApprovals();}
+function nav(viewName){if(view==='training'&&viewName!=='training')interviewStopVoice();n('');if(platformContext.role==="master"&&!["dashboard","clients","credits","settings"].includes(viewName))viewName="overview";if((viewName==="clients"||viewName==="dashboard")&&platformContext.role!=="master")viewName="overview";if(!tabs[viewName])viewName=platformContext.role==="master"?"dashboard":"overview";if(viewName==="overview"&&platformContext.role==="master")viewName="dashboard";view=viewName;location.hash="/"+view;render();if(platformContext.role==="master"){if(view==="clients")loadClients();if(view==="dashboard")loadMasterMetrics();return;}if(view==="connections"){if(!qrOpening)refreshWa();}if(view==="prospects"){loadProspects();loadCalendar();loadScope();}if(view==="conversations")loadChats();if(view==="overview")loadKanban();if(view==="clients")loadClients();if(view==="training")loadTraining();if(view==="credits")loadCredits();if(view==="settings")void reload();if(view==="approvals")loadApprovals();}
 
 function glyph(key){
  if(globalThis.ProspectorIcons&&key!=="approvals")return globalThis.ProspectorIcons.svg(key);
@@ -1155,13 +1157,22 @@ function connections(){
  return whatsappAccountsPanel()+(waModalOpen?'<div class="wa-modal-backdrop" role="presentation"><section class="wa-modal" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title"><button type="button" class="wa-modal-close" data-action="close-wa-modal" aria-label="Fechar">'+glyph('close')+'</button><span class="kicker">CONEXÃO WHATSAPP</span><h2 id="wa-modal-title">'+esc(item?.label||'Novo número')+'</h2><p>No celular, abra WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong>. Depois escaneie o código.</p><div class="wa-modal-qr">'+(wa?.connected?'<div class="wa-connected-success"><span>✓</span><h3>Conectado!</h3><p>Seu WhatsApp está pronto. Esta janela fecha automaticamente.</p></div>':qrResult?.qr?'<img class="qr-image" src="'+esc(qrResult.qr)+'" alt="QR Code para conectar este WhatsApp"><small>Escaneie com o seu WhatsApp</small>':'<div class="wa-qr-loading"><span class="wa-qr-skeleton">▦</span><strong>Aguardando QR Code</strong><small>'+esc(qrResult?.message||'Preparando o pareamento')+'</small></div>')+'</div><div class="wa-modal-actions">'+(wa?.connected?'<button type="button" class="secondary" data-action="disconnect">Desconectar número</button>':'<button type="button" class="secondary" data-action="connect">Atualizar QR Code</button>')+'<button type="button" class="primary" data-action="close-wa-modal">Fechar</button></div></section></div>':'');
 }
 async function loadApprovals(){
- if(platformContext.role==='master')return;
- try{
-  const uri='/api/approvals?status='+encodeURIComponent(approvalStatus)+'&limit=40&offset='+approvalOffset;
-  approvalData=await api(uri);
-  await loadApprovalNiches();
-  if(view==='approvals')render();
- }catch(e){n('Aprovações: '+e.message);}
+ if(!workspaceInitialized||platformContext.role==='master')return;
+ const sequence=++approvalListSequence;
+ const status=approvalStatus,offset=approvalOffset;
+ approvalListLoading=true;approvalListError='';
+ const list=(async()=>{
+  try{
+   const data=await api('/api/approvals?status='+encodeURIComponent(status)+'&limit=40&offset='+offset);
+   if(sequence!==approvalListSequence)return;
+   if(!data?.totals||!Array.isArray(data.items)||!Number.isFinite(data.total))throw Error('Resposta de aprovações inválida');
+   approvalData=data;
+  }catch(e){if(sequence===approvalListSequence)approvalListError=e.message;}
+  finally{if(sequence===approvalListSequence){approvalListLoading=false;if(view==='approvals')render();}}
+ })();
+ const folders=loadApprovalNiches().then(()=>{if(view==='approvals')render();});
+ if(view==='approvals')render();
+ await Promise.allSettled([list,folders]);
 }
 async function loadApprovalNiches(){
  const sequence=++approvalNicheSequence;
@@ -1169,6 +1180,7 @@ async function loadApprovalNiches(){
  try{
   const data=await api('/api/approvals/niches?niche='+encodeURIComponent(approvalNicheKey)+'&limit=40&offset='+approvalNicheOffset);
   if(sequence!==approvalNicheSequence)return;
+  if(!Array.isArray(data?.folders)||!Array.isArray(data?.items)||!Number.isFinite(data.total))throw Error('Resposta de nichos inválida');
   approvalNicheData=data;
   if(approvalNicheKey&&!data.folders?.some(f=>f.key===approvalNicheKey)){approvalNicheKey='';approvalNicheOffset=0;}
  }catch(e){if(sequence===approvalNicheSequence)approvalNicheError=e.message;}
@@ -1181,20 +1193,22 @@ function approvalNicheView(){
  const icon='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
  const folders=(data.folders||[]).map(f=>'<button type="button" class="approval-niche-folder '+(f.key===approvalNicheKey?'active':'')+'" data-action="approval-niche-open" data-niche="'+esc(f.key)+'" aria-pressed="'+(f.key===approvalNicheKey)+'"><span class="approval-niche-icon">'+icon+'</span><span class="approval-niche-info"><strong>'+esc(f.label)+'</strong><small>'+f.total.toLocaleString('pt-BR')+' lead(s)'+(f.key===activePriority?' · Prioritário':'')+'</small><small>'+f.pending+' pend. · '+f.authorized+' aut. · '+f.blocked+' bloq.</small></span><span class="approval-niche-arrow" aria-hidden="true">›</span></button>').join('');
  const items=folder&&data.niche===approvalNicheKey?(data.items||[]).map(l=>'<div class="approval-niche-lead"><div><strong>'+esc(l.business)+'</strong><small>'+esc(l.city||'Cidade não informada')+' · '+esc(l.phone||'')+'</small><small>Segmento cadastrado: '+esc(l.segment||'Não identificado')+'</small></div><span class="approval-status '+(l.approval_status==='AUTHORIZED'?'ok':l.approval_status==='BLOCKED'?'blocked':'')+'">'+(l.approval_status==='AUTHORIZED'?'Autorizado':l.approval_status==='BLOCKED'?'Bloqueado':'Pendente')+'</span></div>').join(''):'';
- return '<section class="panel approval-niches"><div class="approval-niche-heading"><div><span class="kicker">ORGANIZAÇÃO DA BASE</span><h2>Leads por nicho</h2><p>Abra uma pasta para consultar os contatos daquele segmento.</p></div><span class="tag">'+data.total.toLocaleString('pt-BR')+' leads · '+(data.folders||[]).length+' pastas</span></div>'+
+ return '<section class="panel approval-niches"><div class="approval-niche-heading"><div><span class="kicker">ORGANIZAÇÃO DA BASE</span><h2>Leads por nicho</h2><p>Abra uma pasta para consultar os contatos daquele segmento.</p></div><span class="tag">'+(approvalNicheData?data.total.toLocaleString('pt-BR')+' leads · '+(data.folders||[]).length+' pastas':'—')+'</span></div>'+
  (approvalNicheError?'<p role="alert" class="approval-result">Não foi possível carregar os nichos: '+esc(approvalNicheError)+' <button type="button" class="secondary compact" data-action="approval-niche-refresh">Tentar novamente</button></p>':'')+
- (approvalNicheLoading&&!approvalNicheData?'<p>Carregando nichos...</p>':'<div class="approval-niche-grid">'+(folders||'<p class="settings-small-note">Ainda não há leads para organizar.</p>')+'</div>')+
+ (!approvalNicheData&&!approvalNicheError?'<p role="status">Carregando nichos...</p>':'<div class="approval-niche-grid">'+(folders||'<p class="settings-small-note">Ainda não há leads para organizar.</p>')+'</div>')+
  (folder?'<div class="approval-niche-modal-backdrop" role="presentation"><section class="approval-niche-modal" role="dialog" aria-modal="true" aria-labelledby="approval-niche-modal-title"><header class="approval-niche-detail-head"><div><span class="kicker">PASTA DE LEADS</span><h3 id="approval-niche-modal-title">'+esc(folder.label)+'</h3><small>'+folder.total+' leads · '+folder.authorized+' autorizados · '+folder.pending+' pendentes</small></div><div class="approval-niche-modal-actions"><button type="button" class="'+(folder.key===activePriority?'secondary':'primary')+' compact" data-action="approval-niche-priority" '+(approvalNichePriorityBusy||!folder.authorized||folder.key==='__unclassified__'?'disabled':'')+'>'+ (folder.key===activePriority?'Remover prioridade':'Priorizar')+'</button><button type="button" class="secondary compact" data-action="approval-niche-close" aria-label="Fechar pasta">Fechar</button></div></header><p class="approval-niche-priority-hint">'+(folder.key===activePriority?'Este nicho tem prioridade na fila automática.':'Priorize os leads autorizados e elegíveis deste nicho na fila automática, sem alterar limites ou aprovações.')+'</p><div class="approval-niche-modal-body">'+
  (approvalNicheLoading?'<p>Carregando contatos...</p>':(items||'<p class="settings-small-note">Nenhum contato nesta página.</p>'))+'</div>'+
  '<div class="approval-pagination"><span>Exibindo '+(data.items?.length?approvalNicheOffset+1:0)+'–'+(approvalNicheOffset+(data.items?.length||0))+' de '+folder.total+'</span><div><button type="button" class="secondary compact" data-action="approval-niche-prev" '+(!approvalNicheOffset||approvalNicheLoading?'disabled':'')+'>Anterior</button><button type="button" class="secondary compact" data-action="approval-niche-next" '+(approvalNicheOffset+40>=folder.total||approvalNicheLoading?'disabled':'')+'>Próxima</button></div></div></section></div>':'')+
  '<p class="settings-small-note">A classificação usa o segmento cadastrado. Contatos sem segmento específico ficam em “Sem nicho identificado”; abrir pastas não altera aprovações nem dispara mensagens.</p></section>';
 }
 function approvalsView(){
+ const ready=!!approvalData;
+ const sameFilter=approvalData?.status===approvalStatus&&approvalData?.offset===approvalOffset;
  const data=approvalData||{items:[],totals:{pending:0,authorized:0,blocked:0},total:0};
  const totals=data.totals||{pending:0,authorized:0,blocked:0};
  const button=(status,text,count)=>'<button type="button" class="approval-filter '+(approvalStatus===status?'active':'')+'" data-action="approval-filter" data-status="'+status+'" aria-pressed="'+(approvalStatus===status)+'">'+text+' <strong>'+count+'</strong></button>';
- const items=data.items||[],count=approvalSelectAll?Math.max(0,totals.pending-approvalExcludedIds.size):approvalSelection.size;
- const approveAction=approvalStatus==='PENDING'?'<button type="button" class="primary compact" data-action="approval-submit" '+(!count||approvalBusy?'disabled':'')+'>'+(approvalBusy?'Aprovando...':'Aprovar '+count+' contato(s)')+'</button>':'';
+ const items=sameFilter?(data.items||[]):[],count=approvalSelectAll?Math.max(0,totals.pending-approvalExcludedIds.size):approvalSelection.size;
+ const approveAction=ready&&sameFilter&&!approvalListLoading&&!approvalListError&&approvalStatus==='PENDING'?'<button type="button" class="primary compact" data-action="approval-submit" '+(!count||approvalBusy?'disabled':'')+'>'+(approvalBusy?'Aprovando...':'Aprovar '+count+' contato(s)')+'</button>':'';
  const cards=items.map(lead=>{
   const selectable=lead.approval_status==='PENDING';
   const chosen=selectable&&(approvalSelectAll?!approvalExcludedIds.has(lead.id):approvalSelection.has(lead.id));
@@ -1211,12 +1225,12 @@ function approvalsView(){
  }).join('');
  const next=approvalOffset+40;
  return '<div class="workspace-head"><div><span class="kicker">CURADORIA / WHATSAPP</span><h2>Aprovações</h2><p>Confira pelo seu celular quem aceitou receber mensagens. Depois selecione os contatos e aprove em um único clique.</p></div></div>'+
-  '<section class="approval-stat-grid"><div><small>Pendentes</small><strong>'+totals.pending+'</strong></div><div><small>Autorizados</small><strong>'+totals.authorized+'</strong></div><div><small>Bloqueados</small><strong>'+totals.blocked+'</strong></div></section>'+
-  '<section class="panel approvals-panel"><div class="approval-toolbar"><div class="approval-filters">'+button('PENDING','Pendentes',totals.pending)+button('AUTHORIZED','Autorizados',totals.authorized)+button('BLOCKED','Bloqueados',totals.blocked)+'</div><div class="approval-toolbar-actions"><button type="button" class="secondary compact" data-action="approval-refresh">Atualizar</button>'+approveAction+'</div></div>'+
+  '<section class="approval-stat-grid"><div><small>Pendentes</small><strong>'+(ready?totals.pending:'—')+'</strong></div><div><small>Autorizados</small><strong>'+(ready?totals.authorized:'—')+'</strong></div><div><small>Bloqueados</small><strong>'+(ready?totals.blocked:'—')+'</strong></div></section>'+
+  '<section class="panel approvals-panel"><div class="approval-toolbar"><div class="approval-filters">'+button('PENDING','Pendentes',ready?totals.pending:'—')+button('AUTHORIZED','Autorizados',ready?totals.authorized:'—')+button('BLOCKED','Bloqueados',ready?totals.blocked:'—')+'</div><div class="approval-toolbar-actions"><button type="button" class="secondary compact" data-action="approval-refresh">Atualizar</button>'+approveAction+'</div></div>'+
   (approvalFeedback?'<p class="approval-result" role="status" aria-live="polite">'+esc(approvalFeedback)+'</p>':'')+
-  (approvalStatus==='PENDING'?'<div class="approval-select-bar"><label class="approval-all"><input type="checkbox" data-approval-all="true" '+(approvalSelectAll&&approvalExcludedIds.size===0?'checked':'')+' '+(!totals.pending?'disabled':'')+'> Selecionar todos os '+totals.pending+' pendentes (todas as páginas)</label><span>'+count+' selecionado(s)</span></div>':'')+
-  '<div class="approval-contacts">'+(cards||'<div class="empty"><h3>Nenhum contato nesta categoria</h3><p>Os contatos aparecerão conforme forem encontrados ou autorizados.</p></div>')+'</div>'+
-  '<div class="approval-pagination"><span>Exibindo '+(items.length?approvalOffset+1:0)+'–'+(approvalOffset+items.length)+' de '+data.total+'</span><div><button type="button" class="secondary compact" data-action="approval-prev" '+(!approvalOffset?'disabled':'')+'>Anterior</button><button type="button" class="secondary compact" data-action="approval-next" '+(next>=data.total?'disabled':'')+'>Próxima</button></div></div></section>'+
+  (ready&&sameFilter&&!approvalListLoading&&!approvalListError&&approvalStatus==='PENDING'?'<div class="approval-select-bar"><label class="approval-all"><input type="checkbox" data-approval-all="true" '+(approvalSelectAll&&approvalExcludedIds.size===0?'checked':'')+' '+(!totals.pending?'disabled':'')+'> Selecionar todos os '+totals.pending+' pendentes (todas as páginas)</label><span>'+count+' selecionado(s)</span></div>':'')+
+  '<div class="approval-contacts">'+(approvalListError?'<div class="empty" role="alert"><h3>Não foi possível atualizar os contatos</h3><p>'+esc(approvalListError)+'</p><button class="secondary compact" data-action="approval-refresh">Tentar novamente</button></div>':(!ready||!sameFilter||approvalListLoading&&!cards)?'<div class="empty" role="status"><p>Carregando aprovações…</p></div>':(cards||'<div class="empty"><h3>Nenhum contato nesta categoria</h3><p>Os contatos aparecerão conforme forem encontrados ou autorizados.</p></div>'))+'</div>'+
+  '<div class="approval-pagination"><span>Exibindo '+(ready&&sameFilter&&!approvalListError?(items.length?approvalOffset+1:0)+'–'+(approvalOffset+items.length)+' de '+data.total:'—')+'</span><div><button type="button" class="secondary compact" data-action="approval-prev" '+(!approvalOffset||approvalListLoading||approvalListError?'disabled':'')+'>Anterior</button><button type="button" class="secondary compact" data-action="approval-next" '+(!ready||!sameFilter||next>=data.total||approvalListLoading||approvalListError?'disabled':'')+'>Próxima</button></div></div></section>'+
 
   '<p class="settings-small-note">A declaração do operador não equivale a uma prova independente de opt-in. A confirmação não envia mensagens nem altera pausas, horários e exclusões.</p>'+approvalNicheView();
 }
@@ -1496,7 +1510,10 @@ async function reloadCurrentView(){
   if(view==='conversations'){await loadChats();return;}
   if(view==='training'){await loadTraining();return;}
   if(view==='credits'){await loadCredits();return;}
-  if(view==='prospects'){await loadProspects();return;}
+  if(view==='prospects'){await Promise.allSettled([loadProspects(),loadCalendar(),loadScope()]);return;}
+  if(view==='approvals'){await loadApprovals();return;}
+  if(view==='connections'){await refreshWa();return;}
+  if(view==='settings'){await Promise.allSettled([api('/api/state').then(x=>{state=x;if(view==='settings')render();}),loadOutreachHours(),refreshAI(),refreshConsentPolicy(),refreshVoiceMetrics()]);return;}
   state=await api('/api/state');render();
  }catch(e){n(e.message);}
 }
@@ -1572,7 +1589,7 @@ document.addEventListener("click",async ev=>{
    const pending=loadApprovalNiches();render();await pending;if(view==='approvals'){render();if(action==='approval-niche-open')q('[data-action="approval-niche-close"]')?.focus();}return;
   }
   if(action==='approval-filter'){
-   approvalStatus=el.dataset.status||'PENDING';approvalOffset=0;approvalSelection.clear();approvalExcludedIds.clear();approvalSelectAll=false;approvalSelectionCutoff='';await loadApprovals();return;
+   approvalStatus=el.dataset.status||'PENDING';try{sessionStorage.setItem('prospector-approval-status',approvalStatus);}catch{}approvalOffset=0;approvalSelection.clear();approvalExcludedIds.clear();approvalSelectAll=false;approvalSelectionCutoff='';await loadApprovals();return;
   }
   if(action==='approval-refresh'){approvalSelection.clear();approvalExcludedIds.clear();approvalSelectAll=false;approvalSelectionCutoff='';await loadApprovals();n('Lista de aprovações atualizada.');return;}
   if(action==='approval-prev'){approvalOffset=Math.max(0,approvalOffset-40);await loadApprovals();return;}
@@ -1859,7 +1876,7 @@ document.addEventListener("input",e=>{
 });
 window.addEventListener("hashchange",()=>{const tab=location.hash.split("/")[1];if(tabs[tab]&&tab!==view)nav(tab);});
 setInterval(async()=>{
- if(document.hidden)return;
+ if(document.hidden||!workspaceInitialized||reloadInFlight)return;
  // Always check gateway, even when an input is focused or another tab is open.
  await refreshWa();
  if(busy||q("input:focus,textarea:focus,select:focus"))return;
@@ -1872,13 +1889,12 @@ setInterval(async()=>{
   if(Date.now()-lastRefresh>24000)void reload();
  }else if(Date.now()-lastRefresh>45000)void reload();
 },7000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshWa()});
-window.addEventListener("online",()=>refreshWa());
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&workspaceInitialized)refreshWa()});
+window.addEventListener("online",()=>{if(workspaceInitialized){void refreshWa();void reload();}});
 await reload();
 void refreshWa();
 if(platformContext.role!=='master'&&view!=='credits'&&!creditState)void loadCredits();
-if(view==='prospects')await Promise.all([loadCalendar(),loadScope()]);
-if(view==='settings')await loadOutreachHours();
+
 
 // Close the niche dialog on Escape without changing its priority.
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&view==='approvals'&&approvalNicheKey){approvalNicheKey='';approvalNicheOffset=0;approvalNicheSequence++;approvalNicheLoading=false;render();}});
