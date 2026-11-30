@@ -12,8 +12,46 @@ const STATUS_SQL="CASE "+
  "WHEN EXISTS(SELECT 1 FROM contact_relationships cr WHERE cr.phone=l.phone AND cr.kind='EXISTING_CLIENT') THEN 'BLOCKED' "+
  "WHEN l.contact_permission=1 AND "+PROOF_SQL+" THEN 'AUTHORIZED' "+
  "ELSE 'PENDING' END";
-const BASE_SQL="SELECT l.id,l.business,l.name,l.phone,l.source,l.city,l.stage,l.created_at,l.contact_permission,"+
+const BASE_SQL="SELECT l.id,l.business,l.name,l.phone,l.source,l.city,l.segment,l.stage,l.created_at,l.contact_permission,"+
  STATUS_SQL+" AS approval_status FROM leads l WHERE l.phone IS NOT NULL"+excludedTestPhoneSql("l");
+
+// Folder grouping is a read-only view of the existing lead IDs.
+const nicheKey=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+const aliases=[
+ ['Oficinas mecânicas',['oficina mecanica','oficinas mecanicas','oficina automotiva','oficinas automotivas']],
+ ['Salões de beleza',['salao de beleza','saloes de beleza','salao beleza','saloes beleza']],
+ ['Barbearias',['barbearia','barbearias']],
+ ['Restaurantes',['restaurante','restaurantes']],
+ ['Clínicas odontológicas',['clinica odontologica','clinicas odontologicas','dentista','dentistas','odontologia']],
+ ['Academias',['academia','academias']],
+ ['Imobiliárias',['imobiliaria','imobiliarias']],
+ ['Espaços para eventos',['espaco para eventos','espacos para eventos','espaco de eventos','espacos de eventos','salao de festas','saloes de festas']],
+ ['Pet shops',['pet shop','pet shops','petshop','petshops']],
+ ['Lojas de roupas',['loja de roupas','lojas de roupas','loja de roupa','lojas de roupa']],
+ ['Padarias',['padaria','padarias']],
+ ['Floriculturas',['floricultura','floriculturas']]
+];
+const aliasIndex=new Map(aliases.flatMap(([label,keys])=>keys.map(k=>[nicheKey(k),label])));
+export function approvalNiche(segment){
+ const raw=String(segment||'').trim().replace(/\s+/g,' '),key=nicheKey(raw);
+ if(!key||['empresa','empresas','outros','outro','geral','nao informado','sem segmento','sem nicho','desconhecido','todos','todos os nichos','comercio','servicos','null','undefined'].includes(key))return {key:'__unclassified__',label:'Sem nicho identificado'};
+ const label=aliasIndex.get(key)||raw.charAt(0).toLocaleUpperCase('pt-BR')+raw.slice(1);
+ return {key:nicheKey(label),label};
+}
+export function listApprovalNiches({niche='',limit=40,offset=0}={}){
+ const size=Number(limit),skip=Number(offset);
+ if(!Number.isInteger(size)||size<1||size>100||!Number.isInteger(skip)||skip<0||String(niche).length>300)throw Error('Paginação ou nicho inválido');
+ const groups=new Map(),rows=all(BASE_SQL+" ORDER BY l.created_at DESC,l.id");
+ const items=[];
+ for(const {contact_permission,...lead} of rows){
+  const group=approvalNiche(lead.segment);
+  if(!groups.has(group.key))groups.set(group.key,{...group,total:0,pending:0,authorized:0,blocked:0});
+  const folder=groups.get(group.key);folder.total++;folder[lead.approval_status.toLowerCase()]++;
+  if(niche===group.key)items.push(lead);
+ }
+ const folders=[...groups.values()].sort((a,b)=>a.key==='__unclassified__'?1:b.key==='__unclassified__'?-1:a.label.localeCompare(b.label,'pt-BR'));
+ return {folders,total:rows.length,niche,folderTotal:items.length,items:items.slice(skip,skip+size),offset:skip,limit:size};
+}
 
 export function listLeadApprovals({status='PENDING',limit=40,offset=0}={}){
  if(!['PENDING','AUTHORIZED','BLOCKED','ALL'].includes(status))throw Error('Filtro de aprovações inválido');
