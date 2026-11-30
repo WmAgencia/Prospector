@@ -5,3 +5,8 @@ export function chooseApproachInterval(previousMs=0,pick=randomInt){
  return candidates[pick(candidates.length)];
 }
 export const approachDueAt=clock=>Math.max(clock.last_attempt_ms||0,clock.last_finished_ms||0)+clock.interval_ms;
+
+// Spread authorized first approaches across the full window. Missed slots
+// are not recovered by a burst after reconnecting.
+export function distributedIntervalMs(start,end,limit){return Math.max(90000,Math.ceil((end-start)*60000/Math.max(1,limit)));}
+export function distributedDueAt(clock,intervalMs){return Math.max(clock.last_attempt_ms||0,clock.last_finished_ms||0)+intervalMs;}

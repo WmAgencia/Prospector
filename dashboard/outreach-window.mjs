@@ -22,7 +22,10 @@ export function saoPauloOutreachDay(at=new Date()){
 export function isOutboundBusinessDay(at=new Date()){
  return saoPauloOutreachDay(at)!=='sunday';
 }
+export const distributedApproaches=()=>getSetting('distributed_daily_approaches',false)===true;
+export const weekdayEndMinutes=()=>distributedApproaches()?17*60+40:FIRST_APPROACH_END_MINUTES;
 export function prospectingWindowLabel(){
+ if(distributedApproaches())return 'Seg–Sex 08:00–17:40; Sáb 08:00–17:00; Dom sem primeiras abordagens (America/Sao_Paulo)';
  return 'Seg–Sex 08:00–17:30; Sáb 08:00–17:00; Dom sem primeiras abordagens (America/Sao_Paulo)';
 }
 export function insideApproachWindow(at=new Date()){
@@ -40,10 +43,17 @@ export function insideApproachWindow(at=new Date()){
  const selected=getSetting('client_outreach_hours',null);
  const parse=value=>{const m=/^(\d\d):([0-5]\d)$/.exec(String(value||''));return m?Number(m[1])*60+Number(m[2]):NaN;};
  const selectedStart=parse(selected?.start),selectedEnd=parse(selected?.end);
- const endCap=day==='saturday'?SATURDAY_APPROACH_END_MINUTES:FIRST_APPROACH_END_MINUTES;
+ const endCap=day==='saturday'?SATURDAY_APPROACH_END_MINUTES:weekdayEndMinutes();
  // Account-specific hours may NARROW, never widen, the applicable day's gate.
  if(Number.isInteger(selectedStart)&&selectedStart>=endCap)return false; // Do not widen an account's Saturday start time.
  const startMinute=Number.isInteger(selectedStart)&&selectedStart>=FIRST_APPROACH_START_MINUTES?selectedStart:FIRST_APPROACH_START_MINUTES;
  const endMinute=Number.isInteger(selectedEnd)?Math.min(selectedEnd,endCap):endCap;
  return minutes>=startMinute&&minutes<endMinute;
+}
+
+export function effectiveApproachMinutes(at=new Date()){
+ const parse=value=>{const m=/^(\d\d):([0-5]\d)$/.exec(String(value||''));return m?Number(m[1])*60+Number(m[2]):NaN;};
+ const selected=getSetting('client_outreach_hours',null),a=parse(selected?.start),b=parse(selected?.end);
+ const cap=saoPauloOutreachDay(at)==='saturday'?SATURDAY_APPROACH_END_MINUTES:weekdayEndMinutes();
+ return {start:Number.isInteger(a)&&a>=480?a:480,end:Number.isInteger(b)?Math.min(b,cap):cap};
 }

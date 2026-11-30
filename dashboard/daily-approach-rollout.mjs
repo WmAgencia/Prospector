@@ -44,3 +44,15 @@ export function applyOwnerDailyLimit90(){
  audit('OWNER_DAILY_LIMIT_90',null,{previous,current:90,preservesPriorContacts:true});
  return {status:'UPDATED',previous,dailyLimit:90};
 }
+
+export function applyOwnerDistributedDaily100(){
+ if(process.env.PROSPECTOR_TENANT_ID&&process.env.PROSPECTOR_TENANT_INTERNAL!=='true')return {status:'OTHER_TENANT_UNCHANGED'};
+ if(getSetting('owner_distributed_daily100_20261130',false))return {status:'ALREADY_APPLIED',dailyLimit:getSetting('daily_limit',100)};
+ const previous=getSetting('daily_limit',90);
+ setSetting('daily_limit',100);
+ setSetting('client_outreach_hours',{start:'08:00',end:'17:40'});
+ setSetting('distributed_daily_approaches',true);
+ setSetting('owner_distributed_daily100_20261130',true);
+ audit('OWNER_DISTRIBUTED_DAILY_100',null,{previous,current:100,start:'08:00',end:'17:40',consentRequired:true});
+ return {status:'UPDATED',dailyLimit:100,intervalSeconds:348};
+}

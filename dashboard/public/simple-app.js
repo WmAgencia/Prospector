@@ -82,7 +82,7 @@ let trainingStep=0,trainingWizardReopen=false,trainingRecorder=null,trainingReco
 let trainingReviewSearch='',trainingShowComposer=false,trainingSetupMinimized=true;
 try{trainingSetupMinimized=sessionStorage.getItem('prospector-setup-compact-v2')!=='0';}catch{}
 let waAccountsLastCheck=0;
-let outreachHours={start:'08:00',end:'17:30'};
+let outreachHours={start:'08:00',end:'17:30'},outreachHardMax='17:30';
 let approvalNicheData=null,approvalNicheKey='',approvalNicheOffset=0,approvalNicheLoading=false,approvalNicheError='',approvalNicheSequence=0,approvalNichePriorityBusy=false;
 let approvalListLoading=false,approvalListError='',approvalListSequence=0;
 let approvalData=null,approvalStatus='PENDING',approvalOffset=0,approvalSelection=new Set(),approvalSelectAll=false,approvalExcludedIds=new Set(),approvalSelectionCutoff='',approvalBusy=false,approvalFeedback='';
@@ -1301,13 +1301,13 @@ function settings(){
  if(platformContext.role==='master')return masterSettings();
  const hours=outreachHours||{start:'08:00',end:'17:30'};
  return '<div class="workspace-head"><div><span class="kicker">PREFERÊNCIAS DA CONTA</span><h2>Configurações</h2><p>O essencial para sua operação, com segurança e sem ferramentas técnicas desnecessárias.</p></div></div>'+
- '<div class="account-settings-grid"><section class="panel"><div class="heading"><div><span class="kicker">HORÁRIO DE ABORDAGENS</span><h3>Quando abordar empresas?</h3><p>Defina exclusivamente o horário de novas abordagens. As conversas já iniciadas continuam sendo atendidas após o encerramento.</p></div></div><form id="outreach-hours-form" class="stack-form"><div class="setting-hour-fields"><label>Início das abordagens<input name="start" type="time" step="60" min="08:00" max="17:29" value="'+esc(hours.start)+'" required></label><label>Fim das abordagens<input name="end" type="time" step="60" min="08:01" max="17:30" value="'+esc(hours.end)+'" required></label></div><p class="footnote">A descoberta continua a partir das 5h. Novas abordagens: segunda a sexta até 17h30, sábado até 17h, domingo sem abordagem. O horário de encerramento não pausa respostas, áudio ou vídeo autorizados de conversas existentes. Os envios continuam sujeitos à autorização do destinatário e às regras do canal.</p><button class="primary" type="submit">Salvar horário</button></form></section>'+
+ '<div class="account-settings-grid"><section class="panel"><div class="heading"><div><span class="kicker">HORÁRIO DE ABORDAGENS</span><h3>Quando abordar empresas?</h3><p>Defina exclusivamente o horário de novas abordagens. As conversas já iniciadas continuam sendo atendidas após o encerramento.</p></div></div><form id="outreach-hours-form" class="stack-form"><div class="setting-hour-fields"><label>Início das abordagens<input name="start" type="time" step="60" min="08:00" max="'+(outreachHardMax==='17:40'?'17:39':'17:29')+'" value="'+esc(hours.start)+'" required></label><label>Fim das abordagens<input name="end" type="time" step="60" min="08:01" max="'+esc(outreachHardMax)+'" value="'+esc(hours.end)+'" required></label></div><p class="footnote">A descoberta continua a partir das 5h. Novas abordagens: segunda a sexta até '+esc(outreachHardMax.replace(':','h'))+', sábado até 17h, domingo sem abordagem. O horário de encerramento não pausa respostas, áudio ou vídeo autorizados de conversas existentes. Os envios continuam sujeitos à autorização do destinatário e às regras do canal.</p><button class="primary" type="submit">Salvar horário</button></form></section>'+
  '<section class="panel"><div class="heading"><div><span class="kicker">ACESSO E SEGURANÇA</span><h3>E-mail e senha</h3><p>Para qualquer alteração, confirme a senha atual.</p></div></div><form id="account-credentials" class="stack-form"><label>Novo e-mail<input type="email" name="newEmail" autocomplete="email" value="'+esc(platformContext.email||'')+'" required></label><label>Senha atual<input type="password" name="currentPassword" autocomplete="current-password" minlength="1" maxlength="128" required></label><label>Nova senha (opcional)<input type="password" name="newPassword" autocomplete="new-password" minlength="10" maxlength="128" placeholder="Mínimo de 10 caracteres"></label><p class="footnote">Alterar o e-mail ou a senha encerra outras sessões conectadas. Você permanece conectado neste navegador.</p><button class="primary" type="submit">Salvar dados de acesso</button></form></section></div>'+
  '<section class="panel settings-simple-control"><div><span class="kicker">CONTROLE RÁPIDO</span><h3>Pausar novas abordagens</h3><p>Pause imediatamente a fila automática sem interromper conversas recebidas.</p></div><label class="switch" aria-label="Pausar abordagem automática"><input id="s-paused" type="checkbox" '+(state?.settings?.paused?'checked':'')+'><span></span></label></section>'+
  '<p class="settings-small-note">Seus dados e conversas ficam vinculados ao seu espaço. Treinamento com históricos exige autorização. A Francisca está disponível na bolinha lateral, em todas as áreas do painel.</p>';
 }
 async function loadOutreachHours(){
- try{const r=await api('/api/settings/outreach-hours');outreachHours=r.hours;if(view==='settings')render();}
+ try{const r=await api('/api/settings/outreach-hours');outreachHours=r.hours;outreachHardMax=r.hardMax||'17:30';if(view==='settings')render();}
  catch(e){n(e.message);}
 }
 let renderedConversationId=null,lastMessageRefresh=0;
@@ -1798,7 +1798,7 @@ document.addEventListener("submit",async ev=>{
  }
  if(ev.target.id==='outreach-hours-form'){
   const payload=Object.fromEntries(new FormData(ev.target));
-  try{const r=await post('/api/settings/outreach-hours',payload);outreachHours=r.hours;n('Horário de abordagem salvo.');render();}catch(e){n(e.message);}return;
+  try{const r=await post('/api/settings/outreach-hours',payload);outreachHours=r.hours;outreachHardMax=r.hardMax||'17:30';n('Horário de abordagem salvo.');render();}catch(e){n(e.message);}return;
  }
  if(ev.target.id==='master-recovery'){
   const input=Object.fromEntries(new FormData(ev.target));

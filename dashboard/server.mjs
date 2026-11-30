@@ -70,7 +70,7 @@ import {statusConcierge,flushPersonalNotices} from './personal-concierge.mjs';
 import {approachQueueStatus,enqueueApprovedApproaches,enrollAutonomousApproaches,cancelApproachQueue,tickApproachQueue,preloadApproachQueue} from './prospecting-queue.mjs';
 import {ownerProspectionPaused} from './prospection-pause.mjs';
 import {resumeOwnerApprovedProspecting} from './prospection-resume.mjs';
-import {apply250DailyLimit,applyOwnerDailyLimit100,applyOwnerDailyLimit90} from './daily-approach-rollout.mjs';
+import {apply250DailyLimit,applyOwnerDailyLimit100,applyOwnerDailyLimit90,applyOwnerDistributedDaily100} from './daily-approach-rollout.mjs';
 import {offerAbStatus,attachOriginalAbAudio,setOfferAbPlan,tickOfferReferences} from './consecom-offer-ab.mjs';
 import {saoPauloClock,insideApproachWindow} from './outreach-window.mjs';
 import {outreachConsentControl,requestOutreachConsentControl} from './outreach-consent-control.mjs';
@@ -316,6 +316,7 @@ console.info('[daily 250 limit]',JSON.stringify(dailyCap250Result));
 const dailyCap100Result=applyOwnerDailyLimit100();
 console.info('[owner daily 100 limit]',JSON.stringify(dailyCap100Result));
 console.info('[owner daily 90 limit]',JSON.stringify(applyOwnerDailyLimit90()));
+console.info('[owner distributed daily 100]',JSON.stringify(applyOwnerDistributedDaily100()));
 console.info('[proposal voice asset]',JSON.stringify(portfolioPitchAudioHealth()));
 const ownerResumeResult=resumeOwnerApprovedProspecting();
 if(ownerResumeResult.status==='RESUMED_WITH_CONSENT_GATES')
@@ -582,8 +583,8 @@ async function handler(req,res){
    if(req.method==='POST'){try{return respond(res,200,saveScope(await json(req)));}catch(e){return respond(res,422,{error:String(e.message).slice(0,200)});}}
   }
   if(pathname==='/api/settings/outreach-hours'){
-   if(req.method==='GET')return respond(res,200,{hours:getOutreachHours(),hardMin:'08:00',hardMax:'17:30'});
-   if(req.method==='POST'){try{return respond(res,200,{hours:saveOutreachHours(await json(req)),hardMin:'08:00',hardMax:'17:30'});}catch(e){return respond(res,422,{error:String(e.message).slice(0,200)});}}
+   if(req.method==='GET')return respond(res,200,{hours:getOutreachHours(),hardMin:'08:00',hardMax:getSetting('distributed_daily_approaches',false)?'17:40':'17:30'});
+   if(req.method==='POST'){try{return respond(res,200,{hours:saveOutreachHours(await json(req)),hardMin:'08:00',hardMax:getSetting('distributed_daily_approaches',false)?'17:40':'17:30'});}catch(e){return respond(res,422,{error:String(e.message).slice(0,200)});}}
   }
   if(req.method==='GET'&&pathname==='/api/google-places/status')return respond(res,200,placesStatus());
   if(req.method==='POST'&&pathname==='/api/google-places/search'){const result=await placesSearch(await json(req));return respond(res,result.status,result.body);}
