@@ -119,7 +119,7 @@ function n(msg){
  },4300);
 }
 async function api(path,opts={}){
- const r=await fetch(path,{credentials:"same-origin",cache:"no-store",...((!opts.method||opts.method==="GET")?{signal:AbortSignal.timeout(18000)}:{}),...opts,headers:{"Accept":"application/json",...(opts.body?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
+ const r=await fetch(path,{credentials:"same-origin",cache:"no-store",...((!opts.method||opts.method==="GET")?{signal:globalThis.AbortSignal?.timeout?.(18000)}:{}),...opts,headers:{"Accept":"application/json",...(opts.body?{"Content-Type":"application/json"}:{}),...(opts.headers||{})}});
  let data=await r.json().catch(()=>({}));
  if(!r.ok)throw Error(data.error||data.message||"Servidor indisponível (HTTP "+r.status+")");
  return data;
@@ -1292,7 +1292,8 @@ function render(){
  const selection=wasTyping?[oldInput.selectionStart,oldInput.selectionEnd]:null;
  shell();
  const el=q("#view");
- if(!loadedViews.has(view)&&(initialPageLoading||initialPageError)){
+ const hasViewData=view==='overview'?!!kanban:view==='prospects'?!!(prospects||prospectCalendar):view==='approvals'?!!(approvalData||approvalNicheData):view==='conversations'?chatDataLoaded||remoteChats.length>0||Array.isArray(state?.threads):view==='connections'?!!wa&&wa.status!=='ERROR':view==='training'?!!trainingState:view==='credits'?platformContext.role==='master'?!!masterMetrics:!!creditState||platformContext.unlimited:view==='dashboard'?!!masterMetrics:view==='clients'?!!masterMetrics:view==='settings'?platformContext.role==='master'||!!state?.settings:false;
+ if(!loadedViews.has(view)&&!hasViewData&&(initialPageLoading||initialPageError)){
   el.innerHTML='<section class="panel page-load-state" role="'+(initialPageError?'alert':'status')+'"><h3>'+(initialPageError?'Não foi possível carregar '+esc(tabs[view]):'Carregando '+esc(tabs[view])+'…')+'</h3><p>'+(initialPageError?esc(initialPageError):'Buscando os dados do seu espaço.')+'</p>'+(initialPageError?'<button type="button" class="secondary compact" data-action="refresh">Tentar novamente</button>':'<span class="page-load-track" aria-hidden="true"></span>')+'</section>';
   return;
  }
@@ -1519,7 +1520,7 @@ async function reloadCurrentView(ticket){
   catch(e){root.innerHTML='<main class="load-error"><h2>Não foi possível acessar o painel</h2><p>'+esc(e.message)+'</p><button type="button" data-action="retry-workspace">Tentar novamente</button></main>';return;}
   if(platformContext.role!=='master'&&['clients','dashboard'].includes(view))view='overview';
   if(platformContext.role==='master'&&(!location.hash||!['dashboard','clients','credits','settings'].includes(view)))view='dashboard';
-  history.replaceState(null,'',location.pathname+location.search+'#/'+view);
+  try{history.replaceState(null,'',location.pathname+location.search+'#/'+view);}catch{}
   reloadView=view;
  }
  const target=view;
@@ -1542,9 +1543,10 @@ async function reloadCurrentView(ticket){
   // Never render uninitialized data as a real empty business account.
   const failure=target==='overview'&&!kanban?(kanbanError||'Indicadores indisponíveis'):
     target==='approvals'&&!approvalData?(approvalListError||'Aprovações indisponíveis'):
-    target==='prospects'&&!prospects?(prospectError||'Prospecção indisponível'):
+    target==='prospects'&&!prospects&&!prospectCalendar?(prospectError||'Prospecção indisponível'):
     target==='training'&&!trainingState?'Treinamento indisponível':
     target==='credits'&&platformContext.role!=='master'&&!platformContext.unlimited&&!creditState?'Créditos indisponíveis':
+    target==='credits'&&platformContext.role==='master'&&!masterMetrics?'Créditos indisponíveis':
     target==='dashboard'&&!masterMetrics?'Indicadores indisponíveis':
     target==='clients'&&!masterMetrics?'Dados de clientes indisponíveis':
     target==='settings'&&platformContext.role!=='master'&&!state?.settings?'Configurações indisponíveis':
