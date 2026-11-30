@@ -370,3 +370,11 @@ h1,h2,h3,h4{font-family:'Plus Jakarta Sans','DM Sans',sans-serif;letter-spacing:
 .approval-niche-modal-body{overflow:auto;overscroll-behavior:contain;min-height:0;flex:1;padding-right:5px}
 .approval-niche-modal .approval-pagination{flex:none;margin-top:12px}
 @media(max-width:600px){.approval-niche-modal-backdrop{padding:10px}.approval-niche-modal{max-height:90dvh;padding:16px}.approval-niche-modal-actions{width:100%}}
+
+/* Workspace refresh: stable loading placeholders, not fake zero metrics. */
+.page-load-state{min-height:180px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:10px;padding:26px}
+.page-load-state h3,.page-load-state p{margin:0}.page-load-state p{color:var(--muted)}
+.page-load-track{width:min(240px,100%);height:5px;background:var(--border,#e5e7eb);overflow:hidden;border-radius:99px}
+.page-load-track:after{content:"";display:block;width:42%;height:100%;background:#7167a9;border-radius:99px;animation:workspace-loading 1.3s ease-in-out infinite alternate}
+@keyframes workspace-loading{from{transform:translateX(0)}to{transform:translateX(135%)}}
+@media(prefers-reduced-motion:reduce){.page-load-track:after{animation:none}}
