@@ -6,16 +6,19 @@ const fake=obj=>async()=>({ok:true,json:async()=>({choices:[{message:{content:JS
 test('Pix must be verified and CNPJ must pass checksum',()=>{
  assert.equal(validCnpj(config.pixKey),true);
  assert.equal(validCnpj('11222333000180'),false);
- const saved=process.env.CONSECOM_PIX_VERIFIED;
+ const saved=process.env.CONSECOM_PIX_OWNER_APPROVED, savedKey=process.env.CONSECOM_PIX_KEY;
+ process.env.CONSECOM_PIX_KEY=config.pixKey;
  try{
-  delete process.env.CONSECOM_PIX_VERIFIED;
+  delete process.env.CONSECOM_PIX_OWNER_APPROVED;
   assert.equal(closingOffer(config,'entry'),null);
-  process.env.CONSECOM_PIX_VERIFIED='true';
+  process.env.CONSECOM_PIX_OWNER_APPROVED='true';
   const entry=closingOffer(config,'entry'),full=closingOffer(config,'full');
   assert.deepEqual([entry.amountCents,entry.entryCents,entry.remainingCents],[55000,27500,27500]);
   assert.deepEqual([full.amountCents,full.entryCents,full.remainingCents],[50000,50000,0]);
   assert.equal(closingOffer({...config,pixKey:'11222333000180'},'entry'),null);
- }finally{if(saved===undefined)delete process.env.CONSECOM_PIX_VERIFIED;else process.env.CONSECOM_PIX_VERIFIED=saved;}
+  process.env.CONSECOM_PIX_KEY='00000000000000';
+  assert.equal(closingOffer(config,'entry'),null);
+ }finally{if(saved===undefined)delete process.env.CONSECOM_PIX_OWNER_APPROVED;else process.env.CONSECOM_PIX_OWNER_APPROVED=saved;if(savedKey===undefined)delete process.env.CONSECOM_PIX_KEY;else process.env.CONSECOM_PIX_KEY=savedKey;}
 });
 test('A question or pending payment cannot trigger a new charge',async()=>{
  const args={text:'Quanto fica à vista?',key:'test',fetchFn:fake({action:'full',evidence:'à vista'})};
