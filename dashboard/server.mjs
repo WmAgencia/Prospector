@@ -593,7 +593,8 @@ async function handler(req,res){
   if(req.method==='POST'&&pathname==='/api/whatsapp/interactive-send'){const result=await sendApprovedInteractive(await json(req));if(result.status===200)notify();return respond(res,result.status,result.body);}
   if(req.method==='GET'&&pathname==='/api/whatsapp/pulse'){
    const snapshot=pulseMonitor.snapshot();
-   return respond(res,200,snapshot.stale||url.searchParams.get('refresh')==='1'?await pulseMonitor.refresh():snapshot);
+   const refreshRequested=url.searchParams.get('refresh')==='1'&&(!snapshot.checkedAt||Date.now()-Date.parse(snapshot.checkedAt)>=30000);
+   return respond(res,200,snapshot.stale||refreshRequested?await pulseMonitor.refresh():snapshot);
   }
   if(req.method==='GET'&&pathname==='/api/whatsapp/sessions')return respond(res,200,await waSessionList());
   if(req.method==='POST'&&pathname==='/api/whatsapp/sessions'){const v=await json(req);return respond(res,201,await waCreateSession(v.name));}
