@@ -21,6 +21,7 @@ import {sendVoiceWithRecording} from './waakg-voice-presence.mjs';
 import {portfolioPitchAudioEnabled,wantsPortfolioPitchAudio,readPortfolioPitchAudio,PITCH_AUDIO_ORIGINAL_SHA256} from './portfolio-pitch-audio.mjs';
 import {acceptsProposalAudio,interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
+import {stageSevenEnabled} from './francisca-stage7.mjs';
 import {beginPitchDelivery,acknowledgePitchDelivery,unknownPitchDelivery,cancelPitchDelivery,pitchDeliveryReceipt,receivePitchDeliveryStatus} from './pitch-delivery-verification.mjs';
 import {reserveTextReceipt,acceptTextReceipt,unknownTextReceipt,extractTextMessageId,receiveTextReceiptStatus} from './prospecting-text-receipts.mjs';
 import {preflightNewStep} from './prospecting-chat-history.mjs';
@@ -120,7 +121,7 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
   if(item.followup_status==='WAITING'){
    // Defer generic AI until the 10-second approved video is resolved.
    // Confirmed interest transfers immediately to the operator, without the video.
-   if(item.reason==='PITCH_AUDIO_550'&&interestedAfterProposal(body)){
+   if(!stageSevenEnabled()&&item.reason==='PITCH_AUDIO_550'&&interestedAfterProposal(body)){
     const lead=one('SELECT stage FROM leads WHERE id=?',leadId);
     const owner=one('SELECT manual_takeover FROM threads WHERE lead_id=?',leadId);
     if(lead&&!['NO_INTEREST','INTERESTED','CLOSED_WON'].includes(lead.stage)&&owner?.manual_takeover!==1){

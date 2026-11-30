@@ -14,6 +14,8 @@ import {portfolioAudioSentFor} from './portfolio-pitch-audio.mjs';
 import {interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {explicitInterest,qualifyWithGroq,classifyPitchResponse} from './groq-interest-check.mjs';
+import {classifyStageSeven,stageSevenEnabled} from './francisca-stage7.mjs';
+import {franciscaClosingEnabled,planFranciscaTurn,closingOffer} from './francisca-commercial.mjs';
 import {queueNotice} from './notifications.mjs';
 import {queueProspectorFarewell} from './prospector-farewell.mjs';
 import {testModeAllowed,reviewGroqReply} from './groq-live-test-guard.mjs';
@@ -65,6 +67,40 @@ export function queueInboundTurn({providerId,jid,sessionId}={}){
  const allowed=approvedProspectFollowup(identity,jid);
  if(!allowed&&process.env.AI_CONVERSATION_AUTOSEND!=='true'&&process.env.PROSPECTOR_INBOUND_AUTOREPLY_ENABLED!=='true'&&process.env.PROSPECTOR_INTEREST_ALERTS_ENABLED!=='true'&&!testModeAllowed(String(jid).split('@')[0]))return false;
  return run("INSERT OR IGNORE INTO groq_auto_events(provider_id,jid,state,at) VALUES(?,?,?,?)",providerId,jid,'PENDING',now()).changes>0;
+}
+db.exec("CREATE TABLE IF NOT EXISTS francisca_payment_followups(lead_id TEXT PRIMARY KEY,provider_id TEXT NOT NULL UNIQUE,jid TEXT NOT NULL,session_id TEXT NOT NULL,due_at TEXT NOT NULL,state TEXT NOT NULL)");
+run("UPDATE francisca_payment_followups SET state='UNKNOWN' WHERE state='SENDING'");
+function scheduleFranciscaPaymentFollowup(r,providerId){
+ const due=new Date(Date.now()+86400000).toISOString();
+ return run("INSERT OR IGNORE INTO francisca_payment_followups(lead_id,provider_id,jid,session_id,due_at,state) VALUES(?,?,?,?,?,'PENDING')",r.lead_id,providerId,r.jid,r.session_id,due).changes===1;
+}
+async function tickFranciscaPaymentFollowups(deps={}){
+ if(!franciscaClosingEnabled()||ownerProspectionPaused())return;
+ for(const row of all("SELECT * FROM francisca_payment_followups WHERE state='PENDING' AND due_at<=? ORDER BY due_at LIMIT 4",now())){
+  const finish=state=>run("UPDATE francisca_payment_followups SET state=? WHERE lead_id=?",state,row.lead_id);
+  const eligible=()=>{
+   const t=one('SELECT id,manual_takeover FROM threads WHERE lead_id=?',row.lead_id);
+   const latest=t&&one("SELECT provider_id FROM messages WHERE thread_id=? AND direction='in' ORDER BY rowid DESC LIMIT 1",t.id);
+   const l=one('SELECT phone,stage FROM leads WHERE id=?',row.lead_id);
+   return !!t&&!t.manual_takeover&&!!l&&l.stage==='CONVERSING'&&latest?.provider_id===row.provider_id&&
+    paymentIntentStatus(row.lead_id)?.status==='AWAITING_RECEIPT'&&conversationAuthorized(row.lead_id)&&
+    !one('SELECT phone FROM suppressions WHERE phone=?',l.phone)&&
+    isManagedSession(row.session_id)&&leadSession(row.lead_id)===row.session_id&&
+    prospectorChatEligible({jid:row.jid,sessionId:row.session_id})&&portfolioAudioSentFor(introductionStatus(row.lead_id));
+  };
+  if(Date.now()-Date.parse(row.due_at)>3600000||!eligible()){finish('CANCELLED');continue;}
+  try{
+   if(!(await (deps.status||waControlStatus)(row.session_id)).connected)continue;
+   if(!eligible()||ownerProspectionPaused()){finish('CANCELLED');continue;}
+   if(!run("UPDATE francisca_payment_followups SET state='SENDING' WHERE lead_id=? AND state='PENDING'",row.lead_id).changes)continue;
+   const reply='Olá, tudo bem? Como vocês estão?';
+   const ack=await (deps.send||waRequest)('/api/messages/'+encodeURIComponent(row.session_id)+'/'+encodeURIComponent(row.jid)+'/send',{method:'POST',data:{message:{text:reply}}});
+   if(ack?.status!==true){finish('UNKNOWN');continue;}
+   const t=one('SELECT id FROM threads WHERE lead_id=?',row.lead_id);
+   addMessage({threadId:t.id,providerId:'francisca-followup:'+row.provider_id,direction:'out',body:reply,status:'sent'});
+   finish('SENT');audit('FRANCISCA_PAYMENT_FOLLOWUP_SENT',row.lead_id,{providerId:row.provider_id});
+  }catch{finish('UNKNOWN');}
+ }
 }
 const active=new Set();
 export async function handleSalesTurn(providerId,deps={}){
@@ -130,6 +166,77 @@ export async function handleSalesTurn(providerId,deps={}){
  dialogue.hasAssistantReply=hasOutbound;
  dialogue.isFirstContact=!hasOutbound;
  const buyerCommitment=identity.role==='PROSPECT_APPROACHED'&&explicitInterest(r.body);
+ if(audioOffer550&&stageSevenEnabled()&&identity.role==='PROSPECT_APPROACHED'){
+  const result=await (deps.classifyStageSeven||classifyStageSeven)({text:r.body,history});
+  if(stale())return finish(stale());
+  audit('FRANCISCA_STAGE7_CLASSIFIED',r.lead_id,{providerId,intent:result.intent,confidence:result.confidence,reason:result.reason});
+  if(['interested','commitment','question'].includes(result.intent)||(result.intent==='deferred'&&franciscaClosingEnabled()&&paymentIntentStatus(r.lead_id)?.status==='AWAITING_RECEIPT')){
+   if(['interested','commitment'].includes(result.intent))recordSalesOutcome({leadId:r.lead_id,status:'INTERESTED',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
+   if(!franciscaClosingEnabled())return finish('STAGE7_READY',result.intent==='question'?'QUESTION_AWAITING_STAGE8':'AWAITING_STAGE8');
+   // Only an explicitly authorized internal prospect with the matching audio offer.
+   if(!salesFollowup||!conversationAuthorized(r.lead_id))return finish('REVIEW','NO_CONVERSATION_AUTHORIZATION');
+   const pending=paymentIntentStatus(r.lead_id);
+   if(pending&&pending.status!=='AWAITING_RECEIPT')return finish('REVIEW','PAYMENT_STATE_'+pending.status);
+   const plan=await (deps.planFranciscaTurn||planFranciscaTurn)({text:r.body,history:recentTurns.map(m=>(m.direction==='in'?'Cliente: ':'Consecom: ')+String(m.body||'').slice(0,500)).join('\n'),intent:result.intent,paymentPending:!!pending});
+   if(stale()||ownerProspectionPaused())return finish(stale()||'PAUSED');
+   if(plan.action==='review')return finish('REVIEW','FRANCISCA_'+plan.reason);
+   if(plan.action==='followup_tomorrow'){
+    if(pending?.status!=='AWAITING_RECEIPT'||!['deferred','commitment'].includes(result.intent))return finish('REVIEW','FOLLOWUP_NOT_AUTHORIZED');
+    const scheduled=scheduleFranciscaPaymentFollowup(r,providerId);
+    return finish(scheduled?'FOLLOWUP_SCHEDULED':'SKIPPED',scheduled?'NEXT_DAY_SAME_TIME':'FOLLOWUP_ALREADY_EXISTS');
+   }
+   if(result.intent==='deferred')return finish('REVIEW','DEFERRED_NO_FOLLOWUP');
+   const live=await (deps.status||waControlStatus)(r.session_id);
+   if(!live.connected||stale()||ownerProspectionPaused())return finish(stale()||'REVIEW','WA_OFFLINE_OR_PAUSED');
+   const send=deps.send||waRequest, url='/api/messages/'+encodeURIComponent(r.session_id)+'/'+encodeURIComponent(r.jid)+'/send';
+   if(['entry','full'].includes(plan.action)){
+    if(result.intent!=='commitment'||paymentIntentStatus(r.lead_id))return finish('REVIEW','PAYMENT_NOT_AUTHORIZED');
+    const offer=closingOffer(configuredClosing(),plan.action);
+    if(!offer)return finish('REVIEW','PIX_CONFIG_NOT_VERIFIED');
+    const payment={eligible:true,offer,leadId:r.lead_id,sessionId:r.session_id,jid:r.jid,providerId};
+    if(!reservePaymentProposal(payment))return finish('SKIPPED','PAYMENT_DUPLICATE');
+    run("UPDATE groq_auto_events SET state='SENDING' WHERE provider_id=?",providerId);
+    try{
+     if(stale()||ownerProspectionPaused()){paymentDeliveryUnknown(payment);return finish('REVIEW','STATE_CHANGED');}
+     const ack=await send(url,{method:'POST',data:{message:{text:offer.text}}});
+     if(ack?.status!==true){paymentDeliveryUnknown(payment);return finish('UNKNOWN','PIX_SEND_NOT_CONFIRMED');}
+     paymentProposalSent(payment,r.thread_id);
+     audit('FRANCISCA_STAGE9_PAYMENT_REQUESTED',r.lead_id,{providerId,amountCents:offer.amountCents,entryCents:offer.entryCents});
+     return finish('SENT');
+    }catch{paymentDeliveryUnknown(payment);return finish('UNKNOWN','PIX_SEND_UNCERTAIN');}
+   }
+   if(!['answer','credibility'].includes(plan.action))return finish('REVIEW','INVALID_ACTION');
+   const replies=[plan.reply];
+   if(plan.action==='credibility')replies.push('Site: https://www.consecom.com.br\nInstagram: https://www.instagram.com/consecombrasil/'); 
+   run("UPDATE groq_auto_events SET state='SENDING' WHERE provider_id=?",providerId);
+   let accepted=0;
+   try{
+    for(const [i,reply] of replies.entries()){
+     if(stale()||ownerProspectionPaused())return finish(accepted?'PARTIAL':'HANDOFF','STATE_CHANGED');
+     const ack=await send(url,{method:'POST',data:{message:{text:reply}}});
+     if(ack?.status!==true)return finish(accepted?'PARTIAL':'UNKNOWN','DELIVERY_UNCONFIRMED');
+     addMessage({threadId:r.thread_id,providerId:'francisca:'+providerId+':'+i,direction:'out',body:reply,status:'sent'});
+     accepted++;
+    }
+    audit('FRANCISCA_STAGE8_NEGOTIATED',r.lead_id,{providerId,action:plan.action});
+    return finish('SENT');
+   }catch{return finish(accepted?'PARTIAL':'UNKNOWN','DELIVERY_UNCERTAIN');}
+  }
+  if(result.intent==='declined'){
+   stage(r.lead_id,'NO_INTEREST','STAGE7_DECLINED');
+   run("UPDATE waakg_inbox SET state='NO_INTEREST',updated_at=? WHERE provider_id=? AND state='REVIEW'",now(),providerId);
+   recordSalesOutcome({leadId:r.lead_id,status:'NO_INTEREST',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
+   queueProspectorFarewell({leadId:r.lead_id,sessionId:r.session_id,jid:r.jid});
+   return finish('DECLINED');
+  }
+  if(result.intent==='human'){
+   run('UPDATE threads SET manual_takeover=1 WHERE id=?',r.thread_id);
+   recordSalesOutcome({leadId:r.lead_id,status:'HUMAN_REVIEW',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7'});
+   return finish('HANDOFF','HUMAN_REQUESTED');
+  }
+  if(result.intent==='deferred')return finish('REVIEW','STAGE7_DEFERRED_NO_FOLLOWUP');
+  return finish('REVIEW','STAGE7_UNCERTAIN');
+ }
  if(audioOffer550){
   // After Wesley's R$550 audio, only classify and hand off, politely close,
   // or leave uncertain replies for a human. Never improvise another pitch.
@@ -341,6 +448,7 @@ export async function tickSalesAgent(deps={}){
   const candidates=queue.filter(x=>!active.has(x.jid)).slice(0,4);
   for(const row of candidates)active.add(row.jid);
   const outcomes=await Promise.all(candidates.map(x=>handleSalesTurn(x.provider_id,deps).catch(()=>({state:'ERROR'})).finally(()=>active.delete(x.jid))));
+  await tickFranciscaPaymentFollowups(deps);
   return {status:'OK',processed:outcomes.length,states:outcomes.map(x=>x.state)};
  }finally{workerBusy=false;}
 }

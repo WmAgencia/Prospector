@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+const temp=fs.mkdtempSync(os.tmpdir()+'/prospector-niches-');
+process.env.PROSPECTOR_DATA_DIR=temp;
+const db=await import('../dashboard/db.mjs');
+const {approvalNiche,listApprovalNiches}=await import('../dashboard/lead-approvals.mjs');
+test('folder normalization merges equivalent niches and does not guess unknowns',()=>{
+ assert.deepEqual(approvalNiche('Oficina mecânica'),approvalNiche(' OFICINAS MECÂNICAS '));
+ assert.deepEqual(approvalNiche('barbearia'),approvalNiche('Barbearias'));
+ assert.equal(approvalNiche(null).key,'__unclassified__');
+ assert.equal(approvalNiche('Empresas').key,'__unclassified__');
+ assert.notEqual(approvalNiche('Restaurantes').key,approvalNiche('Padarias').key);
+});
+test('folders include all approval statuses exactly once, independently of pagination',()=>{
+ const leads=['Oficina mecânica','Oficinas Mecânicas','Barbearia',null,'Empresas'].map((segment,i)=>db.addLead({business:'Niche fixture '+i,phone:'55159876544'+i,segment,source:'MANUAL'}).lead);
+ db.run('INSERT INTO suppressions(phone,reason,created_at) VALUES(?,?,?)',leads[2].phone,'test',db.now());
+ const result=listApprovalNiches();
+ assert.equal(result.total,5);
+ assert.equal(result.folders.reduce((a,x)=>a+x.total,0),5);
+ assert.equal(result.folders.find(f=>f.key==='barbearias').blocked,1);
+ assert.equal(result.folders.find(f=>f.key==='__unclassified__').total,2);
+ const first=listApprovalNiches({niche:'oficinas mecanicas',limit:1}),next=listApprovalNiches({niche:'oficinas mecanicas',limit:1,offset:1});
+ assert.equal(first.folderTotal,2);
+ assert.equal(next.items.length,1);
+ assert.notEqual(first.items[0].id,next.items[0].id);
+ assert.equal(db.one('SELECT COUNT(*) n FROM leads').n,5);
+});
+test.after(()=>{db.db.close();fs.rmSync(temp,{recursive:true,force:true});});

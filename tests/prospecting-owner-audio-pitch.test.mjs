@@ -282,3 +282,20 @@ test('private audio source fails closed if environment chunks are absent',()=>{
  assert.match(state.reason,/PITCH_AUDIO_PARTS_NOT_CONFIGURED/);
 });
 test.after(()=>{db.db.close();fs.rmSync(process.env.PROSPECTOR_DATA_DIR,{recursive:true,force:true});});
+
+test('stage seven flag keeps early interest in IA route until video resolves',()=>{
+ const {lead,thread}=addAuthorized();
+ const previous=process.env.PROSPECTOR_STAGE7_ENABLED;
+ process.env.PROSPECTOR_STAGE7_ENABLED='true';
+ try{
+  db.run("UPDATE prospecting_introductions SET stage='VOICE_SENT',reason='PITCH_AUDIO_550',followup_status='WAITING' WHERE lead_id=?",lead.id);
+  const result=routeIntroductionReply({leadId:lead.id,providerId:'stage7-early-interest',body:'Gostei, quero fazer'});
+  assert.equal(result.state,'VOICE_SENT');assert.equal(result.queueAi,false);
+  assert.equal(introductionStatus(lead.id).followup_status,'WAITING');
+  assert.notEqual(db.one('SELECT stage FROM leads WHERE id=?',lead.id).stage,'INTERESTED');
+  assert.equal(db.one('SELECT manual_takeover FROM threads WHERE id=?',thread.id).manual_takeover,0);
+ }finally{
+  if(previous===undefined)delete process.env.PROSPECTOR_STAGE7_ENABLED;else process.env.PROSPECTOR_STAGE7_ENABLED=previous;
+  db.run("UPDATE prospecting_introductions SET followup_status='CANCELLED' WHERE lead_id=?",lead.id);
+ }
+});

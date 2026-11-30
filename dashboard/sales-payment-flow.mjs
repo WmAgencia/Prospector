@@ -83,16 +83,26 @@ export function paymentDeliveryUnknown(plan){
  run("UPDATE sales_payment_intents SET status='DELIVERY_UNKNOWN',updated_at=? WHERE lead_id=? AND provider_id=? AND status='SENDING'",now(),plan.leadId,plan.providerId);
  audit('PIX_SEND_UNCERTAIN',plan.leadId,{requiresReview:true});
 }
-export function recordReceiptMedia({leadId,jid,sessionId,providerId,mimeType='image',mediaUrl=''}={}){
+export function recordReceiptMedia({leadId,jid,sessionId,providerId,mimeType='image',mediaUrl='',francisca=false,receiptClaimed=false}={}){
  const row=one('SELECT * FROM sales_payment_intents WHERE lead_id=?',String(leadId||''));
  if(!row||!['AWAITING_RECEIPT','RECEIPT_RECEIVED'].includes(row.status))return {recorded:false,reason:'NO_PENDING_PAYMENT'};
  if(!prospectorChatEligible({jid,sessionId})||row.session_id!==sessionId||leadSession(leadId)!==sessionId)
   return {recorded:false,reason:'NOT_ELIGIBLE'};
  if(row.receipt_provider_id)return {recorded:false,reason:'ALREADY_RECEIVED'};
+ if(francisca){
+  const lead=one('SELECT phone FROM leads WHERE id=?',leadId);
+  if(!lead||one('SELECT phone FROM suppressions WHERE phone=?',lead.phone)||one('SELECT manual_takeover FROM threads WHERE lead_id=?',leadId)?.manual_takeover===1)return {recorded:false,reason:'NO_PERMISSION'};
+  if(!receiptClaimed){
+   const thread=getThread(leadId,jid);
+   addMessage({threadId:thread.id,providerId,direction:'in',type:'document',body:'[Arquivo recebido — tipo ainda não identificado]',status:'received'});
+   audit('FRANCISCA_MEDIA_UNCLASSIFIED',leadId,{providerId,mimeType});
+   return {recorded:false,reason:'UNCLASSIFIED_MEDIA'};
+  }
+ }
  if(!/^(?:image|document|pdf)$/i.test(mimeType))return {recorded:false,reason:'UNSUPPORTED_MEDIA'};
  const updated=run("UPDATE sales_payment_intents SET status='RECEIPT_RECEIVED',receipt_provider_id=?,receipt_at=?,updated_at=? WHERE lead_id=? AND status='AWAITING_RECEIPT' AND receipt_provider_id IS NULL",providerId,now(),now(),leadId);
  if(!updated.changes)return {recorded:false,reason:'ALREADY_PROCESSED'};
- const lead=one('SELECT business,phone FROM leads WHERE id=?',leadId)||{};
+ const lead=one('SELECT business,phone,name FROM leads WHERE id=?',leadId)||{};
  // Any image/document could be a photograph or unrelated file. Treat it as
  // evidence requiring owner review, never as a paid or closed sale.
  const thread=getThread(leadId,jid);
@@ -100,10 +110,10 @@ export function recordReceiptMedia({leadId,jid,sessionId,providerId,mimeType='im
  run('UPDATE threads SET manual_takeover=1 WHERE id=?',thread.id);
  audit('PAYMENT_MEDIA_REVIEW_REQUIRED',leadId,{providerId,mimeType});
  queueNotice('payment-receipt:'+leadId+':'+providerId,'PAYMENT_RECEIPT',
- '🔎 Arquivo recebido após pedido de PIX — conferir conteúdo e pagamento\nEmpresa: '+String(lead.business||'').slice(0,100)+
- '\nContato: '+String(lead.phone||'').slice(0,18)+
- '\nEntrada combinada: '+(row.entry_cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+
- '\nNão há venda nem pagamento confirmados. O arquivo pode ser uma foto ou documento; confira o conteúdo e a movimentação bancária antes de confirmar.\nWhatsApp: https://wa.me/'+String(lead.phone||''),leadId);
+ (francisca?'Comprovante informado pelo cliente — aguardando conferência\nEmpresa: ':'🔎 Arquivo recebido após pedido de PIX — conferir conteúdo e pagamento\nEmpresa: ')+String(lead.business||'').slice(0,100)+
+ '\nNome: '+String(lead.name||'não informado').slice(0,100)+'\nContato: '+String(lead.phone||'').slice(0,18)+
+ '\nValor total combinado: '+(row.amount_cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'\nEntrada combinada: '+(row.entry_cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+
+ '\nReferência do arquivo no WhatsApp: '+providerId+'\nNão há venda nem pagamento confirmados. Confira o arquivo original e a movimentação bancária antes de confirmar.\nWhatsApp: https://wa.me/'+String(lead.phone||''),leadId);
  audit('SALES_RECEIPT_RECEIVED_UNVERIFIED',leadId,{mediaType:mimeType,providerId});
  return {recorded:true,status:'RECEIPT_RECEIVED',commerciallyClosed:false,verified:false,reviewRequired:true};
 }

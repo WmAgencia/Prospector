@@ -342,3 +342,21 @@ h1,h2,h3,h4{font-family:'Plus Jakarta Sans','DM Sans',sans-serif;letter-spacing:
 .chat-heading{flex-wrap:wrap;gap:8px}
 .chat-heading>div:not(.chat-profile-actions){min-width:0;overflow-wrap:anywhere}
 .chat-heading .chat-profile-actions button{white-space:nowrap}
+
+/* Approvals: niche folders, separate from the existing approval selection. */
+.approval-niches{margin-top:22px;padding:23px 25px}
+.approval-niche-heading,.approval-niche-detail-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.approval-niche-heading h2,.approval-niche-detail-head h3{margin:5px 0}
+.approval-niche-heading p{margin:5px 0;color:var(--muted)}
+.approval-niche-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.approval-niche-folder{display:flex;align-items:center;text-align:left;gap:13px;padding:16px 14px;min-width:0;border:1px solid var(--border);border-radius:14px;background:#fff;color:inherit;cursor:pointer}
+.approval-niche-folder:hover,.approval-niche-folder.active{border-color:#8a92aa;background:#f8f9fc}
+.approval-niche-icon{display:flex;align-items:center;justify-content:center;width:46px;height:46px;flex:none;border-radius:12px;background:#eef0f5;color:#596477}
+.approval-niche-info{min-width:0;flex:1;display:grid;gap:5px}
+.approval-niche-info strong,.approval-niche-lead strong{overflow-wrap:anywhere}
+.approval-niche-info small,.approval-niche-lead small,.approval-niche-detail-head small{display:block;color:var(--muted);font-size:12px}
+.approval-niche-arrow{font-size:22px;color:var(--muted)}
+.approval-niche-detail{margin-top:20px;border:1px solid var(--border);border-radius:14px;padding:18px}
+.approval-niche-lead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;border-top:1px solid var(--border)}
+.approval-niche-lead>div{min-width:0;display:grid;gap:4px}
+@media(max-width:600px){.approval-niches{padding:17px 14px}.approval-niche-grid{grid-template-columns:1fr}.approval-niche-detail{padding:12px}}

@@ -71,7 +71,7 @@ import {apply250DailyLimit,applyOwnerDailyLimit100,applyOwnerDailyLimit90} from 
 import {offerAbStatus,attachOriginalAbAudio,setOfferAbPlan,tickOfferReferences} from './consecom-offer-ab.mjs';
 import {saoPauloClock,insideApproachWindow} from './outreach-window.mjs';
 import {outreachConsentControl,requestOutreachConsentControl} from './outreach-consent-control.mjs';
-import {listLeadApprovals,approveLeadBatch} from './lead-approvals.mjs';
+import {listLeadApprovals,approveLeadBatch,listApprovalNiches} from './lead-approvals.mjs';
 import {tickIntroductions,tickPitchFollowup} from './prospecting-introduction.mjs';
 import {reconcilePitchDeliveries,auditStuckPitchSteps,recoverVerifiedUnattemptedPitch,pitchDeliverySummary,pitchVideoBacklogStatus} from './pitch-delivery-verification.mjs';
 import {reconcileTextReceipts} from './prospecting-text-receipts.mjs';
@@ -529,6 +529,10 @@ async function handler(req,res){
   }
   if(req.method==='GET'&&pathname==='/api/state')return respond(res,200,snapshot());
   if(req.method==='GET'&&pathname==='/api/conversations/local')return respond(res,200,{threads:conversationSnapshot()});
+  if(req.method==='GET'&&pathname==='/api/approvals/niches'){
+   try{return respond(res,200,listApprovalNiches({niche:url.searchParams.get('niche')||'',limit:Number(url.searchParams.get('limit')||40),offset:Number(url.searchParams.get('offset')||0)}));}
+   catch(e){return respond(res,422,{error:String(e.message).slice(0,220)});}
+  }
   if(req.method==='GET'&&pathname==='/api/approvals'){
    try{return respond(res,200,listLeadApprovals({
     status:url.searchParams.get('status')||'PENDING',
