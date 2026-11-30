@@ -15,6 +15,7 @@ import {interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {explicitInterest,qualifyWithGroq,classifyPitchResponse} from './groq-interest-check.mjs';
 import {classifyStageSeven,stageSevenEnabled} from './francisca-stage7.mjs';
+import {franciscaClosingEnabled,planFranciscaTurn,closingOffer} from './francisca-commercial.mjs';
 import {queueNotice} from './notifications.mjs';
 import {queueProspectorFarewell} from './prospector-farewell.mjs';
 import {testModeAllowed,reviewGroqReply} from './groq-live-test-guard.mjs';
@@ -135,13 +136,52 @@ export async function handleSalesTurn(providerId,deps={}){
   const result=await (deps.classifyStageSeven||classifyStageSeven)({text:r.body,history});
   if(stale())return finish(stale());
   audit('FRANCISCA_STAGE7_CLASSIFIED',r.lead_id,{providerId,intent:result.intent,confidence:result.confidence,reason:result.reason});
-  if(result.intent==='interested'||result.intent==='commitment'){
-   // Keep the lead in CONVERSING: INTERESTED stage currently triggers manual handoff.
-   // Persist the commercial signal without sending an owner alert or treating it as payment.
-   recordSalesOutcome({leadId:r.lead_id,status:'INTERESTED',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
-   return finish('STAGE7_READY','AWAITING_STAGE8');
+  if(['interested','commitment','question'].includes(result.intent)){
+   if(result.intent!=='question')recordSalesOutcome({leadId:r.lead_id,status:'INTERESTED',providerId,evidence:result.evidence,source:'FRANCISCA_STAGE7',notify:false});
+   if(!franciscaClosingEnabled())return finish('STAGE7_READY',result.intent==='question'?'QUESTION_AWAITING_STAGE8':'AWAITING_STAGE8');
+   // Only an explicitly authorized internal prospect with the matching audio offer.
+   if(!salesFollowup||!conversationAuthorized(r.lead_id))return finish('REVIEW','NO_CONVERSATION_AUTHORIZATION');
+   const pending=paymentIntentStatus(r.lead_id);
+   if(pending&&pending.status!=='AWAITING_RECEIPT')return finish('REVIEW','PAYMENT_STATE_'+pending.status);
+   const plan=await (deps.planFranciscaTurn||planFranciscaTurn)({text:r.body,history:recentTurns.map(m=>(m.direction==='in'?'Cliente: ':'Consecom: ')+String(m.body||'').slice(0,500)).join('\n'),intent:result.intent,paymentPending:!!pending});
+   if(stale()||ownerProspectionPaused())return finish(stale()||'PAUSED');
+   if(plan.action==='review')return finish('REVIEW','FRANCISCA_'+plan.reason);
+   const live=await (deps.status||waControlStatus)(r.session_id);
+   if(!live.connected||stale()||ownerProspectionPaused())return finish(stale()||'REVIEW','WA_OFFLINE_OR_PAUSED');
+   const send=deps.send||waRequest, url='/api/messages/'+encodeURIComponent(r.session_id)+'/'+encodeURIComponent(r.jid)+'/send';
+   if(['entry','full'].includes(plan.action)){
+    if(result.intent!=='commitment'||paymentIntentStatus(r.lead_id))return finish('REVIEW','PAYMENT_NOT_AUTHORIZED');
+    const offer=closingOffer(configuredClosing(),plan.action);
+    if(!offer)return finish('REVIEW','PIX_CONFIG_NOT_VERIFIED');
+    const payment={eligible:true,offer,leadId:r.lead_id,sessionId:r.session_id,jid:r.jid,providerId};
+    if(!reservePaymentProposal(payment))return finish('SKIPPED','PAYMENT_DUPLICATE');
+    run("UPDATE groq_auto_events SET state='SENDING' WHERE provider_id=?",providerId);
+    try{
+     if(stale()||ownerProspectionPaused()){paymentDeliveryUnknown(payment);return finish('REVIEW','STATE_CHANGED');}
+     const ack=await send(url,{method:'POST',data:{message:{text:offer.text}}});
+     if(ack?.status!==true){paymentDeliveryUnknown(payment);return finish('UNKNOWN','PIX_SEND_NOT_CONFIRMED');}
+     paymentProposalSent(payment,r.thread_id);
+     audit('FRANCISCA_STAGE9_PAYMENT_REQUESTED',r.lead_id,{providerId,amountCents:offer.amountCents,entryCents:offer.entryCents});
+     return finish('SENT');
+    }catch{paymentDeliveryUnknown(payment);return finish('UNKNOWN','PIX_SEND_UNCERTAIN');}
+   }
+   if(!['answer','credibility'].includes(plan.action))return finish('REVIEW','INVALID_ACTION');
+   const replies=[plan.reply];
+   if(plan.action==='credibility')replies.push('Site: https://www.consecom.com.br\nInstagram: https://www.instagram.com/consecombrasil/'); 
+   run("UPDATE groq_auto_events SET state='SENDING' WHERE provider_id=?",providerId);
+   let accepted=0;
+   try{
+    for(const [i,reply] of replies.entries()){
+     if(stale()||ownerProspectionPaused())return finish(accepted?'PARTIAL':'HANDOFF','STATE_CHANGED');
+     const ack=await send(url,{method:'POST',data:{message:{text:reply}}});
+     if(ack?.status!==true)return finish(accepted?'PARTIAL':'UNKNOWN','DELIVERY_UNCONFIRMED');
+     addMessage({threadId:r.thread_id,providerId:'francisca:'+providerId+':'+i,direction:'out',body:reply,status:'sent'});
+     accepted++;
+    }
+    audit('FRANCISCA_STAGE8_NEGOTIATED',r.lead_id,{providerId,action:plan.action});
+    return finish('SENT');
+   }catch{return finish(accepted?'PARTIAL':'UNKNOWN','DELIVERY_UNCERTAIN');}
   }
-  if(result.intent==='question')return finish('STAGE7_READY','QUESTION_AWAITING_STAGE8');
   if(result.intent==='declined'){
    stage(r.lead_id,'NO_INTEREST','STAGE7_DECLINED');
    run("UPDATE waakg_inbox SET state='NO_INTEREST',updated_at=? WHERE provider_id=? AND state='REVIEW'",now(),providerId);
