@@ -5,7 +5,7 @@ import os from 'node:os';
 const temp=fs.mkdtempSync(os.tmpdir()+'/prospector-niches-');
 process.env.PROSPECTOR_DATA_DIR=temp;
 const db=await import('../dashboard/db.mjs');
-const {approvalNiche,listApprovalNiches,setApprovalNichePriority,approvalNichePriority}=await import('../dashboard/lead-approvals.mjs');
+const {approvalNiche,listApprovalNiches,setApprovalNichePriority,approvalNichePriority,listLeadApprovals,listApprovalDashboard}=await import('../dashboard/lead-approvals.mjs');
 test('folder normalization merges equivalent niches and does not guess unknowns',()=>{
  assert.deepEqual(approvalNiche('Oficina mecânica'),approvalNiche(' OFICINAS MECÂNICAS '));
  assert.deepEqual(approvalNiche('barbearia'),approvalNiche('Barbearias'));
@@ -44,5 +44,20 @@ test('priority changes ordering only, never grants permission, deletes or reappr
  assert.equal(setApprovalNichePriority({clear:true}).priority,null);
  assert.equal(approvalNichePriority(),null);
  assert.deepEqual(orderNicheCandidates([unrelated,lead]).map(l=>l.id),[unrelated.id,lead.id]);
+});
+test('combined dashboard matches legacy list and folders including consent evidence and pagination',()=>{
+ const before=db.all('SELECT id,contact_permission,stage FROM leads ORDER BY id');
+ for(const status of ['ALL','AUTHORIZED','PENDING','BLOCKED']){
+  const options={status,limit:1,offset:0,niche:'oficinas mecanicas',nicheOffset:1};
+  const data=listApprovalDashboard(options);
+  const legacy=listLeadApprovals(options);
+  const {snapshotAt:_,...expected}=legacy;
+  const {snapshotAt:__,...actual}=data.approvals;
+  assert.deepEqual(actual,expected);
+  assert.deepEqual(data.niches,listApprovalNiches({niche:options.niche,limit:1,offset:1}));
+ }
+ assert.deepEqual(db.all('SELECT id,contact_permission,stage FROM leads ORDER BY id'),before);
+ const plan=db.all("EXPLAIN QUERY PLAN SELECT at,detail FROM audit WHERE lead_id=? AND action='CONSENT_UPDATED' ORDER BY at DESC LIMIT 1",'test');
+ assert.ok(plan.some(row=>row.detail.includes('idx_audit_consent_lead_at')));
 });
 test.after(()=>{db.db.close();fs.rmSync(temp,{recursive:true,force:true});});
