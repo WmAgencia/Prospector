@@ -1,7 +1,7 @@
 // Manual opt-in curation, stored inside the authenticated client's SQLite workspace.
 // This module never sends WhatsApp messages, changes the outreach pause, or grants
 // permission merely because a lead came from a public directory.
-import {all,one,run,tx,id,audit} from './db.mjs';
+import {all,one,run,tx,id,audit,getSetting,setSetting} from './db.mjs';
 import {verifiedOwnerPhone} from './whatsapp-roles.mjs';
 import {isExcludedTestContact,excludedTestPhoneSql} from './test-contact-exclusion.mjs';
 
@@ -38,6 +38,20 @@ export function approvalNiche(segment){
  const label=aliasIndex.get(key)||raw.charAt(0).toLocaleUpperCase('pt-BR')+raw.slice(1);
  return {key:nicheKey(label),label};
 }
+export function approvalNichePriority(){
+ const value=getSetting('approval_niche_priority',null);
+ return value&&typeof value.key==='string'?value:null;
+}
+export function setApprovalNichePriority({niche='',clear=false}={}){
+ if(clear===true){setSetting('approval_niche_priority',null);audit('APPROVAL_NICHE_PRIORITY_CLEARED',null,{});return {priority:null};}
+ if(typeof niche!=='string'||!niche||niche.length>300||niche==='__unclassified__')throw Error('Escolha um nicho identificado');
+ const folder=listApprovalNiches().folders.find(f=>f.key===niche);
+ if(!folder||!folder.authorized)throw Error('Este nicho não possui contatos autorizados');
+ const priority={key:folder.key,label:folder.label,setAt:new Date().toISOString()};
+ setSetting('approval_niche_priority',priority);
+ audit('APPROVAL_NICHE_PRIORITY_SET',null,{niche:folder.key,authorized:folder.authorized});
+ return {priority};
+}
 export function listApprovalNiches({niche='',limit=40,offset=0}={}){
  const size=Number(limit),skip=Number(offset);
  if(!Number.isInteger(size)||size<1||size>100||!Number.isInteger(skip)||skip<0||String(niche).length>300)throw Error('Paginação ou nicho inválido');
@@ -50,7 +64,7 @@ export function listApprovalNiches({niche='',limit=40,offset=0}={}){
   if(niche===group.key)items.push(lead);
  }
  const folders=[...groups.values()].sort((a,b)=>a.key==='__unclassified__'?1:b.key==='__unclassified__'?-1:a.label.localeCompare(b.label,'pt-BR'));
- return {folders,total:rows.length,niche,folderTotal:items.length,items:items.slice(skip,skip+size),offset:skip,limit:size};
+ return {folders,total:rows.length,niche,folderTotal:items.length,items:items.slice(skip,skip+size),offset:skip,limit:size,priority:approvalNichePriority()};
 }
 
 export function listLeadApprovals({status='PENDING',limit=40,offset=0}={}){
