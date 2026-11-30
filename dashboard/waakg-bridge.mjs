@@ -15,6 +15,9 @@ import {queueInboundBrief} from "./personal-concierge.mjs";
 import {queueInboundAudio} from "./waakg-audio-inbound.mjs";
 import {configuredClosing} from "./training-sales-extras.mjs";
 import {recordReceiptMedia} from "./sales-payment-flow.mjs";
+import {franciscaClosingEnabled,claimedReceipt} from "./francisca-commercial.mjs";
+import {portfolioAudioSentFor as franciscaPortfolioAudioSent} from "./portfolio-pitch-audio.mjs";
+import {introductionStatus as franciscaIntroductionStatus} from "./prospecting-introduction.mjs";
 import {waRequest,selectedWaSession,waControlStatus} from "./waakg-control.mjs";
 import {isManagedSession,boundLeadSession,leadSession,bindLeadSession,managedSessions} from './waakg-session-registry.mjs';
 import {isApiOutboundEcho} from './waakg-outbound-intents.mjs';
@@ -86,11 +89,16 @@ export async function receiveWebhook(req){
  if(['IMAGE','DOCUMENT','PDF'].includes(mediaType)){
   const lead=one('SELECT id FROM leads WHERE phone=?',String(jid).split('@')[0]);
   if(lead){
-   const receipt=recordReceiptMedia({leadId:lead.id,jid,sessionId:sid,providerId:unique,mimeType:mediaType});
+   const francisca=franciscaClosingEnabled()&&franciscaPortfolioAudioSent(franciscaIntroductionStatus(lead.id));
+   const caption=String(data.caption||data.content?.caption||data.content?.text||(typeof data.content==='string'?data.content:'')||'');
+   const previous=one("SELECT m.body FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='in' ORDER BY m.rowid DESC LIMIT 1",lead.id);
+   const receiptClaimed=claimedReceipt(caption)||(!caption&&claimedReceipt(previous?.body));
+   const receipt=recordReceiptMedia({leadId:lead.id,jid,sessionId:sid,providerId:unique,mimeType:mediaType,francisca,receiptClaimed});
+   if(francisca&&receipt.reason==='UNCLASSIFIED_MEDIA')return {status:200,body:{accepted:true,mediaUnclassified:true,paymentVerified:false}};
    if(receipt.recorded){
     // One acknowledgement for the receipt event. Delivery is never retried
     // if WhatsApp acceptance is uncertain.
-    const acknowledgement='Recebi seu arquivo e vou encaminhar para conferência. Se for o comprovante de pagamento, o responsável vai verificar e continuar com você por aqui.';
+    const acknowledgement=francisca?'Maravilha! Vou encaminhar o comprovante para conferência. Se ainda não enviou as fotos da empresa, pode mandar por aqui.':'Recebi seu arquivo e vou encaminhar para conferência. Se for o comprovante de pagamento, o responsável vai verificar e continuar com você por aqui.';
     try{
      const delivered=await waRequest('/api/messages/'+encodeURIComponent(sid)+'/'+encodeURIComponent(jid)+'/send',
       {method:'POST',data:{message:{text:acknowledgement}}});
