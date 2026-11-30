@@ -30,6 +30,8 @@ test('phrases asking for the offer choose voice; generic greetings do not',()=>{
  assert.equal(wantsPortfolioPitchAudio('Pode explicar melhor essa proposta?'),true);
  assert.equal(wantsPortfolioPitchAudio('Oi, tudo bem?'),false);
  assert.equal(wantsPortfolioPitchAudio('Não tenho interesse'),false);
+ for(const reply of ['Seria qual assunto?','Qual seria o assunto?','Qual assunto?','É sobre o quê?','Sobre qual assunto?','Bom dia, seria qual assunto?'])assert.equal(wantsPortfolioPitchAudio(reply),true,reply);
+ for(const reply of ['Qual assunto? Não quero receber áudio','Não tenho interesse, qual assunto?','Agora não, qual assunto?','Qual assunto amanhã?','Qual assunto da reunião interna?'])assert.equal(wantsPortfolioPitchAudio(reply),false,reply);
  assert.equal(acceptsProposalAudio('ok, pode enviar'),true);
  assert.equal(acceptsProposalAudio('Ok, pode enviar o áudio.'),true);
  assert.equal(acceptsProposalAudio('beleza, pode mandar'),true);

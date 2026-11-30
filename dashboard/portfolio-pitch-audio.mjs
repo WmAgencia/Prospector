@@ -21,6 +21,9 @@ export function portfolioPitchAudioEnabled(){
 export function wantsPortfolioPitchAudio(text=''){
  const s=normalized(text);
  if(!s||s.length>850||declinesProposalAudio(s))return false;
+ // A direct subject question in reply to the already-sent permission intro
+ // asks for the explanation; greetings and requests to postpone do not.
+ if(/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[,.! ]+)?(?:seria qual (?:o )?assunto|qual (?:seria|e) (?:o )?assunto|qual assunto|sobre qual assunto|de que assunto (?:se trata|estamos falando))[?.! ]*$/.test(s))return true;
  return /(?:sobre o que|do que se trata|qual (?:e |seria )?(?:a |essa |sua )?(?:proposta|oferta)|que (?:proposta|oferta)|(?:pode|poderia|podia) (?:me )?(?:falar|explicar|contar|mandar)|(?:me )?(?:explica|fala|conte|manda)\b(?: (?:melhor|mais|a proposta|o que))?|o que (?:voces|voce) (?:faz|fazem|oferece|oferecem)|como funciona (?:a |essa |sua )?(?:proposta|oferta))/i.test(s);
 }
 export function portfolioAudioSentFor(intro){
