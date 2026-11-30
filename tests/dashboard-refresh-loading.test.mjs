@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../dashboard/public/simple-app.js',import.meta.url),'utf8');
 const reload=source.slice(source.indexOf('async function reloadCurrentView(ticket){'),source.indexOf('document.addEventListener("click",async ev=>'));
-const routes={overview:['loadKanban'],conversations:['loadChats'],training:['loadTraining'],credits:['loadCredits'],prospects:['loadProspects','loadCalendar','loadScope'],approvals:['loadApprovals'],connections:['refreshWa'],settings:['/api/state','loadOutreachHours']};
+const routes={overview:['loadKanban'],conversations:['loadChats'],training:['loadTraining'],credits:['loadCredits'],prospects:['loadProspects','loadCalendar','loadScope'],approvals:['loadApprovals'],connections:['refreshWa'],pulse:['loadPulse'],settings:['/api/state','loadOutreachHours']};
 function context(view,role='client',failed=false){
  const calls=[];
- const ctx={view,platformContext:{role},workspaceInitialized:false,location:{hash:'#/'+view,pathname:'/',search:''},history:{replaceState(){}},root:{},esc:String,render(){},n(){},lastRefresh:0,initialPageLoading:true,initialPageError:'',loadedViews:new Set(),pageLoadSequence:1,reloadView:'',kanban:null,kanbanError:'',approvalData:null,approvalListError:'',prospects:null,prospectError:'',trainingState:null,creditState:null,masterMetrics:null,state:null,wa:null,chatDataLoaded:false,
+ const ctx={view,platformContext:{role},workspaceInitialized:false,location:{hash:'#/'+view,pathname:'/',search:''},history:{replaceState(){}},root:{},esc:String,render(){},n(){},lastRefresh:0,initialPageLoading:true,initialPageError:'',loadedViews:new Set(),pageLoadSequence:1,reloadView:'',kanban:null,kanbanError:'',approvalData:null,approvalListError:'',prospects:null,prospectError:'',trainingState:null,creditState:null,masterMetrics:null,state:null,wa:null,pulseSnapshot:null,pulseError:'',chatDataLoaded:false,
  api:async path=>{if(path==='/api/platform/context')return {role};calls.push(path);return {settings:{paused:false}};}};
- const data={loadKanban:['kanban',{}],loadChats:['chatDataLoaded',true],loadTraining:['trainingState',{}],loadCredits:['creditState',{}],loadProspects:['prospects',{}],loadApprovals:['approvalData',{}],refreshWa:['wa',{status:'CONNECTED'}],loadMasterMetrics:['masterMetrics',{}]};
+ const data={loadKanban:['kanban',{}],loadChats:['chatDataLoaded',true],loadTraining:['trainingState',{}],loadCredits:['creditState',{}],loadProspects:['prospects',{}],loadApprovals:['approvalData',{}],refreshWa:['wa',{status:'CONNECTED'}],loadPulse:['pulseSnapshot',{items:[]}],loadMasterMetrics:['masterMetrics',{}]};
  for(const name of [...new Set(Object.values(routes).flat().filter(x=>!x.startsWith('/')).concat(['loadClients','loadMasterMetrics']))]){
   ctx[name]=async()=>{calls.push(name);if(!failed&&data[name])ctx[data[name][0]]=data[name][1];};
  }
@@ -33,3 +33,5 @@ test('navigating while request is pending cannot finalize an old page',async()=>
  const {ctx}=context('approvals');ctx.loadApprovals=async()=>{ctx.pageLoadSequence=2;ctx.view='training';};
  await ctx.reloadCurrentView(1);assert.equal(ctx.loadedViews.has('approvals'),false);
 });
+
+test('Pulse menu sits between AI training and Credits',()=>{assert.match(source,/training:"Treinamento da IA",pulse:"Prospector Pulse",credits:"Créditos"/);});
