@@ -5,7 +5,7 @@ import os from 'node:os';
 const temp=fs.mkdtempSync(os.tmpdir()+'/prospector-niches-');
 process.env.PROSPECTOR_DATA_DIR=temp;
 const db=await import('../dashboard/db.mjs');
-const {approvalNiche,listApprovalNiches}=await import('../dashboard/lead-approvals.mjs');
+const {approvalNiche,listApprovalNiches,setApprovalNichePriority,approvalNichePriority}=await import('../dashboard/lead-approvals.mjs');
 test('folder normalization merges equivalent niches and does not guess unknowns',()=>{
  assert.deepEqual(approvalNiche('Oficina mecânica'),approvalNiche(' OFICINAS MECÂNICAS '));
  assert.deepEqual(approvalNiche('barbearia'),approvalNiche('Barbearias'));
@@ -26,5 +26,23 @@ test('folders include all approval statuses exactly once, independently of pagin
  assert.equal(next.items.length,1);
  assert.notEqual(first.items[0].id,next.items[0].id);
  assert.equal(db.one('SELECT COUNT(*) n FROM leads').n,5);
+});
+test('priority changes ordering only, never grants permission, deletes or reapproves leads',async()=>{
+ const lead=db.one("SELECT * FROM leads WHERE segment='Oficina mecânica'");
+ const other=db.one("SELECT * FROM leads WHERE segment='Oficinas Mecânicas'");
+ assert.throws(()=>setApprovalNichePriority({niche:'oficinas mecanicas'}),/autorizados/);
+ db.run('UPDATE leads SET contact_permission=1 WHERE id=?',lead.id);
+ db.audit('CONSENT_UPDATED',lead.id,{permitted:true,evidence:'Customer opted in for commercial contact'});
+ const before=db.all('SELECT id,contact_permission,stage FROM leads ORDER BY id');
+ assert.equal(setApprovalNichePriority({niche:'oficinas mecanicas'}).priority.key,'oficinas mecanicas');
+ const {orderNicheCandidates}=await import('../dashboard/prospecting-queue.mjs');
+ const unrelated={id:'other',segment:'Padarias'};
+ assert.deepEqual(orderNicheCandidates([unrelated,other,lead]).map(l=>l.id),[lead.id,unrelated.id,other.id]);
+ assert.equal(listApprovalNiches().priority.key,'oficinas mecanicas');
+ assert.throws(()=>setApprovalNichePriority({niche:'__unclassified__'}),/identificado/);
+ assert.deepEqual(db.all('SELECT id,contact_permission,stage FROM leads ORDER BY id'),before);
+ assert.equal(setApprovalNichePriority({clear:true}).priority,null);
+ assert.equal(approvalNichePriority(),null);
+ assert.deepEqual(orderNicheCandidates([unrelated,lead]).map(l=>l.id),[unrelated.id,lead.id]);
 });
 test.after(()=>{db.db.close();fs.rmSync(temp,{recursive:true,force:true});});
