@@ -1035,3 +1035,20 @@ body:has(.kanban-dashboard) #view.content{display:flex!important;flex:1 1 0;heig
 @media(max-width:700px){body:has(.kanban-dashboard) #view.content{padding:6px!important}.kanban-dashboard{gap:6px}.kanban-columns{grid-template-columns:repeat(5,minmax(225px,1fr))!important}}
 /* On very short screens the overview remains accessible instead of clipping. */
 @media(max-height:550px){body:has(.kanban-dashboard) #view.content{overflow-y:auto!important;display:block!important}.kanban-dashboard{height:auto!important;min-height:460px!important}.kanban-columns{flex:none;height:320px}}
+
+/* Three-column Guinda inbox: use the full available viewport and keep
+   the right panel accessible on narrower screens without clipping. */
+.conversations-shell .chats.conv-grid{height:100%;grid-template-rows:minmax(0,1fr);border-radius:0;overflow:hidden}
+@media(max-width:1050px){
+ .conversations-shell #view.content{display:block;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+ .conversations-shell .chats.conv-grid{height:auto;max-height:none!important;grid-template-rows:65dvh auto;overflow:visible}
+ .conversations-shell .conv-col-list,.conversations-shell .conv-col-chat{height:65dvh}
+ .conversations-shell .conv-col-details{height:auto;max-height:65dvh}
+}
+@media(max-width:650px){
+ .conversations-shell .chats.conv-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:32dvh 60dvh auto}
+ .conversations-shell .conv-col-list{height:32dvh}
+ .conversations-shell .conv-col-chat{height:60dvh}
+ .conversations-shell .conv-col-details{max-height:none}
+ .conversations-shell .conv-details-scroll{max-height:none}
+}

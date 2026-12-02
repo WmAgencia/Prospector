@@ -1120,6 +1120,38 @@ function conversationThreads(){
  return [...remoteChats,...local.filter(t=>!ids.has(t.phone))]
   .sort((a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||(Date.parse(b.last_message_at)||0)-(Date.parse(a.last_message_at)||0));
 }
+let conversationSideTab='quick',conversationPanelData=null,conversationPanelError='',conversationPanelRequest=null,conversationPanelFetchedAt=0,quickPitchBusy=false;
+function conversationSideBody(chosen){
+ if(!chosen)return '<div class="conv-empty">Selecione uma conversa.</div>';
+ const d=conversationPanelData?.chatId===chosen.id?conversationPanelData:null;
+ if(!d)return '<p class="settings-small-note">'+(conversationPanelError?esc(conversationPanelError):'Consultando informações...')+'</p>'+(conversationPanelError?'<button class="secondary compact" data-action="chat-panel-refresh">Tentar novamente</button>':'');
+ if(conversationSideTab==='details'){
+  const contact=d.contact;
+  const fields=[['Nome do cliente',contact.name],['Empresa',contact.business],['Telefone',contact.phone],['Nicho',contact.segment],['Cidade',contact.city],['Origem',contact.origins?.length?contact.origins.join(' · '):contact.source],['WhatsApp utilizado',contact.sessionLabel]];
+  return '<div class="conv-detail-profile"><span class="avatar">'+esc((contact.business||contact.name||'?')[0])+'</span><strong>'+esc(contact.business||contact.name||'Contato')+'</strong><small>'+esc(contact.phone||'')+'</small></div>'+fields.map(([label,value])=>'<div class="conv-detail-row"><small>'+esc(label)+'</small><strong>'+esc(value||'Não cadastrado')+'</strong></div>').join('')+'<div class="conv-detail-row"><small>Google Maps</small>'+(contact.mapsUrl?'<a target="_blank" rel="noopener noreferrer" href="'+esc(contact.mapsUrl)+'">Abrir ficha original ↗</a>':'<strong>Link original não cadastrado</strong>')+'</div>';
+ }
+ const status={CONFIRMED:'Envio confirmado',ACCEPTED:'Aceito pelo gateway',SENDING:'Enviando',UNKNOWN:'Entrega incerta — revisar',REVIEW:'Revisão necessária',QUEUED:'Na fila',PENDING:'Pendente'};
+ const media=(kind,title,body)=>{const info=d.pitch[kind];return '<article class="conv-quick-card"><div class="conv-quick-title"><strong>'+title+'</strong><span class="conv-media-status '+(info.state==='CONFIRMED'?'is-confirmed':'')+'">'+esc(status[info.state]||'Revisar')+'</span></div>'+body+'<button type="button" class="primary compact" data-action="chat-quick-pitch" data-kind="'+kind+'" '+(info.canSend&&!quickPitchBusy?'':'disabled')+'>'+(quickPitchBusy?'Processando...':info.state==='CONFIRMED'?'Já enviado':kind==='audio'?'Enviar áudio':'Enviar vídeo + texto')+'</button></article>';};
+ return '<div class="conv-quick-intro"><strong>Materiais da proposta</strong><small>Envie os materiais atuais pelo WhatsApp desta conversa, sem duplicar envios.</small></div>'+(d.pitch.ready?media('audio','Áudio da proposta','<audio controls preload="none" src="/api/conversations/preview/audio"></audio>')+media('video','Vídeo + texto','<video controls playsinline preload="none" src="/api/conversations/preview/video"></video><p class="conv-caption">'+esc(d.pitch.caption)+'</p>'):'<p class="settings-small-note">Os materiais da proposta não estão disponíveis nesta conta.</p>')+'<p class="settings-small-note">O envio respeita o aceite do contato. O vídeo é liberado após confirmação do áudio. Entregas incertas não são reenviadas automaticamente.</p><button class="secondary compact" data-action="chat-panel-refresh">Atualizar status</button>';
+}
+function conversationSide(chosen){
+ return '<aside class="conv-col-details chat-side"><div class="conv-side-tabs" role="group" aria-label="Painel da conversa"><button data-action="chat-side-quick" class="'+(conversationSideTab==='quick'?'active':'')+'" aria-pressed="'+(conversationSideTab==='quick')+'">Envio rápido</button><button data-action="chat-side-details" class="'+(conversationSideTab==='details'?'active':'')+'" aria-pressed="'+(conversationSideTab==='details')+'">Detalhes do cliente</button></div><div class="conv-details-scroll" id="conversation-side-body">'+conversationSideBody(chosen)+'</div></aside>';
+}
+async function loadConversationPanel(id,{force=false}={}){
+ if(!id||view!=='conversations')return;
+ if(!force&&conversationPanelRequest===id)return;
+ if(!force&&conversationPanelData?.chatId===id&&Date.now()-conversationPanelFetchedAt<10000)return;
+ conversationPanelRequest=id;conversationPanelError='';
+ try{
+  const data=await api('/api/conversations/panel?chatId='+encodeURIComponent(id));
+  if(selectedThread!==id||view!=='conversations')return;
+  const changed=JSON.stringify(conversationPanelData)!==JSON.stringify(data);
+  conversationPanelData=data;conversationPanelFetchedAt=Date.now();
+  if(changed){const box=q('#conversation-side-body');if(box&&!Array.from(box.querySelectorAll('audio,video')).some(m=>!m.paused))box.innerHTML=conversationSideBody(conversationThreads().find(t=>t.id===id));}
+ }catch(e){
+  if(selectedThread===id&&view==='conversations'){conversationPanelError=e.message;if(!conversationPanelData||conversationPanelData.chatId!==id){const box=q('#conversation-side-body');if(box)box.innerHTML=conversationSideBody(conversationThreads().find(t=>t.id===id));}}
+ }finally{if(conversationPanelRequest===id)conversationPanelRequest=null;}
+}
 function conversations(){
  const all=conversationThreads(),threads=all.filter(t=>(!favoriteOnly||t.favorite)&&
   (!chatFilter||[t.name,t.whatsappName,t.business,t.phone].some(v=>String(v||'').toLowerCase().includes(chatFilter.toLowerCase()))));
@@ -1130,9 +1162,9 @@ function conversations(){
  const bubble=messages.map(m=>'<div class="bubble-wrap '+(m.direction==="out"?"out":"in")+'"><div class="bubble">'+esc(m.body||"[Mídia]")+'<small>'+stamp(m.at)+' · '+esc(m.direction==="out"?"Enviada":"Recebida")+'</small></div></div>').join("");
  const role=t=>t.contactRole?'<small class="contact-role-tag">'+esc(({OWNER:'Proprietário',EXISTING_CLIENT:'Cliente existente',PROSPECT_APPROACHED:'Abordado',INBOUND_NEW:'Novo contato',UNVERIFIED:'Não verificado'})[t.contactRole]||'Não verificado')+'</small>':'';
  const controls=chosen?'<div class="chat-profile-actions"><button type="button" class="secondary compact chat-favorite '+(chosen.favorite?'is-favorite':'')+'" data-action="favorite-contact" title="'+(chosen.favorite?'Remover dos favoritos':'Favoritar contato')+'" aria-pressed="'+!!chosen.favorite+'">'+(chosen.favorite?'★':'☆')+'</button><button type="button" class="secondary compact" data-action="edit-contact" title="Editar nome do contato">Editar</button></div>':'';
- return '<section class="chats"><div class="chat-list"><div class="chats-title"><div><h3>Mensagens</h3><p>'+threads.length+' conversas</p></div><span class="small-pill">WhatsApp</span></div><input id="chat-search" class="field" placeholder="Buscar nome ou número..." value="'+esc(chatFilter)+'"><div class="chat-contact-filters"><button type="button" class="secondary compact '+(!favoriteOnly?'active':'')+'" data-action="chat-all" aria-pressed="'+!favoriteOnly+'">Todas</button><button type="button" class="secondary compact '+(favoriteOnly?'active':'')+'" data-action="chat-favorites" aria-pressed="'+favoriteOnly+'">★ Favoritos ('+all.filter(t=>t.favorite).length+')</button></div><div class="contacts-scroll" tabindex="0" role="region" aria-label="Lista de contatos">' +
+ return '<section class="chats conv-grid"><div class="chat-list conv-col-list"><div class="chats-title"><div><h3>Mensagens</h3><p>'+threads.length+' conversas</p></div><button type="button" class="secondary compact" data-action="chat-sync" title="Sincronizar conversas">Sincronizar</button></div><input id="chat-search" class="field" placeholder="Buscar nome ou número..." value="'+esc(chatFilter)+'"><div class="chat-contact-filters"><button type="button" class="secondary compact '+(!favoriteOnly?'active':'')+'" data-action="chat-all" aria-pressed="'+!favoriteOnly+'">Todas</button><button type="button" class="secondary compact '+(favoriteOnly?'active':'')+'" data-action="chat-favorites" aria-pressed="'+favoriteOnly+'">★ Favoritos ('+all.filter(t=>t.favorite).length+')</button></div><div class="contacts-scroll" tabindex="0" role="region" aria-label="Lista de contatos">' +
  (threads.length?threads.map(t=>'<button data-thread="'+esc(t.id)+'" class="chat-person '+(selectedThread===t.id?'selected':'')+'"><span class="avatar">'+esc(label(t)[0])+'</span><span class="info"><strong>'+esc(label(t))+(t.favorite?' <span class="favorite-star" aria-label="Favorito">★</span>':'')+'</strong><small>'+esc(displayNumber(t.phone))+'</small>'+role(t)+'</span><time>'+stamp(t.last_message_at)+'</time></button>').join(''):'<div class="empty">'+(favoriteOnly?'Nenhum contato favorito.':'Nenhuma conversa encontrada.')+'</div>')+
- '</div></div><div class="chat-panel">'+(chosen?'<div class="chat-heading"><span class="avatar">'+esc(label(chosen)[0])+'</span><div><strong>'+esc(label(chosen))+'</strong><small>'+esc(displayNumber(chosen.phone))+'</small>'+role(chosen)+'</div>'+controls+chatHandoffButton(chosen)+'</div><div class="message-feed" id="messages" tabindex="0" role="region" aria-label="Histórico da conversa">'+(bubble||'<p class="empty">Carregando mensagens...</p>')+'</div><form class="composer" id="send-form"><input id="chat-text" autocomplete="off" maxlength="1500" placeholder="Escreva uma mensagem..." aria-label="Mensagem"><button class="primary" type="submit">Enviar ↗</button></form>':'<div class="chat-blank"><div class="big-icon">◉</div><h3>Suas conversas, organizadas.</h3><p>Selecione uma conversa para começar.</p></div>')+'</div></section>';
+ '</div></div><div class="chat-panel conv-col-chat">'+(chosen?'<div class="chat-heading"><span class="avatar">'+esc(label(chosen)[0])+'</span><div><strong>'+esc(label(chosen))+'</strong><small>'+esc(displayNumber(chosen.phone))+'</small>'+role(chosen)+'</div>'+controls+chatHandoffButton(chosen)+'</div><div class="message-feed" id="messages" tabindex="0" role="region" aria-label="Histórico da conversa">'+(bubble||'<p class="empty">Carregando mensagens...</p>')+'</div><form class="composer" id="send-form"><input id="chat-text" autocomplete="off" maxlength="1500" placeholder="Escreva uma mensagem..." aria-label="Mensagem"><button class="primary" type="submit">Enviar ↗</button></form>':'<div class="chat-blank"><div class="big-icon">◉</div><h3>Suas conversas, organizadas.</h3><p>Selecione uma conversa para começar.</p></div>')+'</div>'+conversationSide(chosen)+'</section>';
 }
 
 function prospecting(){
@@ -1316,6 +1348,7 @@ function render(){
  const contactsTop=sameView?(q('.contacts-scroll')?.scrollTop||0):0;
  const oldFeed=sameView?q('#messages'):null;
  const oldThread=renderedConversationId;
+ const playingMedia=sameView&&oldThread===selectedThread&&conversationSideTab==='quick'?Array.from(q('#conversation-side-body')?.querySelectorAll('audio,video')||[]).filter(m=>!m.paused):[];
  const oldTop=oldFeed?.scrollTop||0;
  const wasAtBottom=!oldFeed||oldFeed.scrollHeight-oldFeed.clientHeight-oldTop<64;
  const oldInput=sameView&&oldThread===selectedThread?q('#chat-text'):null;
@@ -1332,6 +1365,7 @@ function render(){
  el.innerHTML={dashboard:masterDashboard,clients:clientsView,overview,conversations,prospects:prospecting,approvals:approvalsView,connections,training:trainingView,pulse:pulseView,credits:creditsView,settings}[view]();
  if(view==='training'){const feed=q('.training-interview-feed');if(feed)feed.scrollTop=feed.scrollHeight;}
  if(view==='conversations'){
+  if(oldThread===selectedThread&&conversationSideTab==='quick')for(const media of playingMedia){const replacement=q('#conversation-side-body '+media.tagName.toLowerCase());if(replacement)replacement.replaceWith(media);}
   const list=q('.contacts-scroll');if(list)list.scrollTop=contactsTop;
   const feed=q('#messages'),input=q('#chat-text');
   const sameThread=sameView&&oldThread===selectedThread;
@@ -1339,6 +1373,7 @@ function render(){
   if(input&&sameThread&&draft){input.value=draft;if(wasTyping){input.focus({preventScroll:true});if(selection)input.setSelectionRange(...selection);}}
   renderedConversationId=selectedThread;
   if(selectedThread&&(!sameThread||Date.now()-lastMessageRefresh>10000)){lastMessageRefresh=Date.now();loadMessages(selectedThread,{forceBottom:!sameThread});}
+  if(selectedThread)void loadConversationPanel(selectedThread);
  }else renderedConversationId=null;
  if(view==="connections"&&!wa)refreshWa(false);
 }
@@ -1605,13 +1640,29 @@ document.addEventListener("click",async ev=>{
   return;
  }
  if(el.dataset.tab){q("#side")?.classList.remove("mobile-open");q(".scrim")?.classList.remove("visible");nav(el.dataset.tab);return;}
- if(el.dataset.thread){selectedThread=el.dataset.thread;messages=[];render();return;}
+ if(el.dataset.thread){selectedThread=el.dataset.thread;messages=[];conversationPanelError='';render();return;}
  if(el.dataset.filter){prospectFilter=el.dataset.filter;selectedLeadIds.clear();approachPreview=null;await loadProspects();return;}
  const action=el.dataset.action;
  if(action==='retry-workspace'){void reload();return;}
  try{
   if(action==='refresh-pulse'){await loadPulse(true);return;}
   if(await platformAction(action,el))return;
+  if(action==='chat-sync'){await loadChats();if(selectedThread)await loadConversationPanel(selectedThread,{force:true});return;}
+  if(action==='chat-side-quick'||action==='chat-side-details'){conversationSideTab=action==='chat-side-quick'?'quick':'details';render();return;}
+  if(action==='chat-panel-refresh'){await loadConversationPanel(selectedThread,{force:true});return;}
+  if(action==='chat-quick-pitch'){
+   const id=selectedThread,kind=el.dataset.kind,chosen=conversationThreads().find(t=>t.id===id);
+   if(quickPitchBusy||!chosen||conversationPanelData?.chatId!==id||!conversationPanelData.pitch[kind]?.canSend)return;
+   const answer=await confirmInApp({title:kind==='audio'?'Enviar áudio':'Enviar vídeo + texto',description:'Enviar o material da proposta para '+(chosen.business||chosen.name||chosen.phone)+' ('+chosen.phone+') pela sessão original?',confirmLabel:'Enviar'});
+   if(!answer||selectedThread!==id)return;
+   quickPitchBusy=true;render();
+   try{
+    const out=await post('/api/conversations/quick-pitch',{chatId:id,kind});
+    if(selectedThread===id){conversationPanelData=out.panel;conversationPanelFetchedAt=Date.now();await loadMessages(id);}
+    n(out.state==='SENT'?'Envio registrado. Confira a confirmação do WhatsApp.':out.state==='UNKNOWN'?'Entrega incerta. Não reenvie antes de conferir.':'Solicitação processada: '+(out.panel?.pitch?.[kind]?.state==='QUEUED'?'na fila, aguardando condições de envio':out.state));
+   }catch(e){n(e.message);}finally{quickPitchBusy=false;render();if(selectedThread===id)void loadConversationPanel(id,{force:true});}
+   return;
+  }
   if(action==='chat-all'||action==='chat-favorites'){favoriteOnly=action==='chat-favorites';render();return;}
   if(action==='edit-contact'||action==='favorite-contact'){
    const chosen=conversationThreads().find(x=>x.id===selectedThread);
@@ -1961,7 +2012,7 @@ setInterval(async()=>{
  if(view!=="training"&&trainingState?.runs?.some(x=>x.status==='RUNNING'))await loadTraining();
  if(view==="training"){await loadTraining();return;}
  if(view==='conversations'){
-  if(selectedThread&&Date.now()-lastMessageRefresh>10000){lastMessageRefresh=Date.now();void loadMessages(selectedThread);}
+  if(selectedThread&&Date.now()-lastMessageRefresh>10000){lastMessageRefresh=Date.now();void loadMessages(selectedThread);void loadConversationPanel(selectedThread);}
   if(Date.now()-lastRefresh>24000)void reload();
  }else if(Date.now()-lastRefresh>45000)void reload();
 },7000);

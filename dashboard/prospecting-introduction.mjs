@@ -151,7 +151,7 @@ export async function tickIntroductions(deps={}){
  busy=true;
  try{
   const at=currentTime();
-  const item=one("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING') AND p.due_at<=? ORDER BY p.due_at LIMIT 1",new Date(at).toISOString());
+  const item=one("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING') AND p.due_at<=?"+(deps.targetLeadId?" AND p.lead_id=? AND p.stage='VOICE_WAITING'":"")+" ORDER BY p.due_at LIMIT 1",new Date(at).toISOString(),...(deps.targetLeadId?[deps.targetLeadId]:[]));
   if(!item)return {state:'IDLE'};
   const voiceRequested=item.stage==='VOICE_WAITING';
   const eligible=()=>{
@@ -325,7 +325,7 @@ export async function tickPitchFollowup(deps={}){
     AND EXISTS (SELECT 1 FROM pitch_delivery_receipts r
      WHERE r.lead_id=p.lead_id AND r.greeting_id=p.greeting_id
       AND r.kind='AUDIO' AND r.status IN ('SENT','DELIVERED','READ'))
-   ORDER BY p.followup_due_at LIMIT 100`,atIso);
+   ${deps.targetLeadId?'AND p.lead_id=?':''} ORDER BY p.followup_due_at LIMIT 100`,atIso,...(deps.targetLeadId?[deps.targetLeadId]:[]));
   const p=candidates.find(row=>(pitchFollowupCheckAfter.get(row.lead_id)||0)<=at);
   if(!p){
    if(candidates.length)return {state:'CHECK_DEFERRED',pending:candidates.length};

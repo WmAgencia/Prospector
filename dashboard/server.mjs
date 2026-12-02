@@ -75,7 +75,9 @@ import {offerAbStatus,attachOriginalAbAudio,setOfferAbPlan,tickOfferReferences} 
 import {saoPauloClock,insideApproachWindow} from './outreach-window.mjs';
 import {outreachConsentControl,requestOutreachConsentControl} from './outreach-consent-control.mjs';
 import {listLeadApprovals,approveLeadBatch,listApprovalNiches,setApprovalNichePriority,listApprovalDashboard} from './lead-approvals.mjs';
-import {tickIntroductions,tickPitchFollowup} from './prospecting-introduction.mjs';
+import {conversationPanel,requestQuickPitch} from './conversation-quick-pitch.mjs';
+import {readPortfolioPitchAudio,portfolioPitchAudioEnabled} from './portfolio-pitch-audio.mjs';
+import {tickIntroductions,tickPitchFollowup,readPitchVideo} from './prospecting-introduction.mjs';
 import {reconcilePitchDeliveries,auditStuckPitchSteps,recoverVerifiedUnattemptedPitch,pitchDeliverySummary,pitchVideoBacklogStatus} from './pitch-delivery-verification.mjs';
 import {reconcileTextReceipts} from './prospecting-text-receipts.mjs';
 import {auditProspectingWorkflow} from './prospecting-workflow-watchdog.mjs';
@@ -548,6 +550,25 @@ async function handler(req,res){
    res.write('event: ready\ndata: {}\n\n');clients.add(res);req.on('close',()=>clients.delete(res));return;
   }
   if(req.method==='GET'&&pathname==='/api/state')return respond(res,200,snapshot());
+  if(req.method==='GET'&&pathname==='/api/conversations/panel'){
+   try{return respond(res,200,conversationPanel(url.searchParams.get('chatId')||''));}catch(e){return respond(res,404,{error:e.message});}
+  }
+  if(req.method==='POST'&&pathname==='/api/conversations/quick-pitch'){
+   try{const out=await requestQuickPitch(await json(req));notify();return respond(res,200,out);}catch(e){return respond(res,409,{error:e.message});}
+  }
+  if(req.method==='GET'&&['/api/conversations/preview/audio','/api/conversations/preview/video'].includes(pathname)){
+   if(!portfolioPitchAudioEnabled())return respond(res,403,{error:'Mídia não habilitada neste espaço'});
+   try{
+    const audio=pathname.endsWith('/audio'),asset=audio?readPortfolioPitchAudio():readPitchVideo(),bytes=asset.bytes;
+    const mime=audio?'audio/ogg':'video/mp4';
+    const range=/^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range||''));
+    if(range){const start=Number(range[1]),end=range[2]?Math.min(Number(range[2]),bytes.length-1):bytes.length-1;
+     if(!Number.isSafeInteger(start)||start<0||start>=bytes.length||end<start){res.writeHead(416,{'Content-Range':'bytes */'+bytes.length});return res.end();}
+     res.writeHead(206,{'Content-Type':mime,'Content-Length':end-start+1,'Content-Range':'bytes '+start+'-'+end+'/'+bytes.length,'Accept-Ranges':'bytes','Cache-Control':'no-store'});return res.end(bytes.subarray(start,end+1));
+    }
+    res.writeHead(200,{'Content-Type':mime,'Content-Length':bytes.length,'Accept-Ranges':'bytes','Cache-Control':'no-store'});return res.end(bytes);
+   }catch(e){return respond(res,503,{error:'Mídia da campanha indisponível'});}
+  }
   if(req.method==='GET'&&pathname==='/api/conversations/local')return respond(res,200,{threads:conversationSnapshot()});
   if(req.method==='POST'&&pathname==='/api/approvals/niches/priority'){
    try{const result=setApprovalNichePriority(await json(req));notify();return respond(res,200,result);}
