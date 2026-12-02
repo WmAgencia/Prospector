@@ -120,3 +120,11 @@ interactive_source = interactive_source.replace(old_bot, '''    // WA-AKG issue 
 ''')
 interactive_path.write_text(interactive_source)
 print("WA-AKG upstream #112 fix: native reply buttons no longer include the incompatible bot node")
+
+# Expose a harmless capability flag only to an authenticated session owner.
+# Agenda Psi uses this to avoid running live tests against the old gateway.
+session_details = Path("/app/src/app/api/sessions/[sessionId]/route.ts")
+details_source = session_details.read_text()
+capability_anchor = "                hasInstance: !!instance,"
+assert details_source.count(capability_anchor) == 1, "Unexpected upstream session details"
+session_details.write_text(details_source.replace(capability_anchor, capability_anchor + "\n                agendaNativeReplyFix: true,"))
