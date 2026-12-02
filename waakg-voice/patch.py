@@ -97,3 +97,26 @@ assert source.count(hook_old) == 1, "Unexpected upstream voice webhook metadata"
 source = source.replace(hook_old, hook_new)
 chat_service.write_text(source)
 print("WA-AKG preserves OGG/Opus MIME for approved original WhatsApp voice messages")
+
+
+# Backport upstream WA-AKG f2d5e4c (issue #112, fixed 2026-11-16).
+# Direct-chat interactive stanzas must not be marked as verified business bots.
+# Keep the pinned gateway, text/voice handlers and persisted auth unchanged.
+interactive_path = Path("/app/src/modules/whatsapp/interactive.ts")
+interactive_source = interactive_path.read_text()
+old_bot = '''    // In direct 1-on-1 chats, WhatsApp expects the biz_bot attribute to recognize interactive bot messages
+    if (!isGroup && !isNewsletter) {
+        nodes.push({
+            tag: "bot",
+            attrs: {
+                biz_bot: "1"
+            }
+        });
+    }
+
+'''
+assert interactive_source.count(old_bot) == 1, "Unexpected upstream interactive stanza"
+interactive_source = interactive_source.replace(old_bot, '''    // WA-AKG issue #112: do not add the bot node in direct chats.
+''')
+interactive_path.write_text(interactive_source)
+print("WA-AKG upstream #112 fix: native reply buttons no longer include the incompatible bot node")
