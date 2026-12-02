@@ -1137,11 +1137,6 @@ function conversationSideBody(chosen){
 function conversationSide(chosen){
  return '<aside class="conv-col-details chat-side"><div class="conv-side-tabs" role="group" aria-label="Painel da conversa"><button data-action="chat-side-quick" class="'+(conversationSideTab==='quick'?'active':'')+'" aria-pressed="'+(conversationSideTab==='quick')+'">Envio rápido</button><button data-action="chat-side-details" class="'+(conversationSideTab==='details'?'active':'')+'" aria-pressed="'+(conversationSideTab==='details')+'">Detalhes do cliente</button></div><div class="conv-details-scroll" id="conversation-side-body">'+conversationSideBody(chosen)+'</div></aside>';
 }
-function redrawConversationSide(){
- if(view!=='conversations')return;
- const box=q('#conversation-side-body'),chosen=conversationThreads().find(t=>t.id===selectedThread);
- if(box&&!box.querySelector('audio:not([paused]),video:not([paused])'))box.innerHTML=conversationSideBody(chosen);
-}
 async function loadConversationPanel(id,{force=false}={}){
  if(!id||view!=='conversations')return;
  if(!force&&conversationPanelRequest===id)return;
@@ -1353,6 +1348,7 @@ function render(){
  const contactsTop=sameView?(q('.contacts-scroll')?.scrollTop||0):0;
  const oldFeed=sameView?q('#messages'):null;
  const oldThread=renderedConversationId;
+ const playingMedia=sameView&&oldThread===selectedThread&&conversationSideTab==='quick'?Array.from(q('#conversation-side-body')?.querySelectorAll('audio,video')||[]).filter(m=>!m.paused):[];
  const oldTop=oldFeed?.scrollTop||0;
  const wasAtBottom=!oldFeed||oldFeed.scrollHeight-oldFeed.clientHeight-oldTop<64;
  const oldInput=sameView&&oldThread===selectedThread?q('#chat-text'):null;
@@ -1369,6 +1365,7 @@ function render(){
  el.innerHTML={dashboard:masterDashboard,clients:clientsView,overview,conversations,prospects:prospecting,approvals:approvalsView,connections,training:trainingView,pulse:pulseView,credits:creditsView,settings}[view]();
  if(view==='training'){const feed=q('.training-interview-feed');if(feed)feed.scrollTop=feed.scrollHeight;}
  if(view==='conversations'){
+  if(oldThread===selectedThread&&conversationSideTab==='quick')for(const media of playingMedia){const replacement=q('#conversation-side-body '+media.tagName.toLowerCase());if(replacement)replacement.replaceWith(media);}
   const list=q('.contacts-scroll');if(list)list.scrollTop=contactsTop;
   const feed=q('#messages'),input=q('#chat-text');
   const sameThread=sameView&&oldThread===selectedThread;
