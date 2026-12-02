@@ -1,6 +1,6 @@
 // Quick actions reuse the normal verified proposal workers and their durable
 // receipt ledger. A click never bypasses permission, routing or duplicate checks.
-import {one,all,audit,now} from './db.mjs';
+import {one,all,audit} from './db.mjs';
 import {prospectorChatVisible} from './whatsapp-roles.mjs';
 import {leadSession,isManagedSession,managedSessions} from './waakg-session-registry.mjs';
 import {contactProfile} from './waakg-conversations.mjs';
@@ -37,7 +37,7 @@ export function quickPitchStates({intro,audio,video,eligible,ready}){
  const confirmed=['SENT','DELIVERED','READ'];
  const state=r=>r?confirmed.includes(r.status)?'CONFIRMED':r.status==='ACCEPTED'?'ACCEPTED':r.status==='SENDING'?'SENDING':r.status==='UNKNOWN'?'UNKNOWN':'REVIEW':null;
  const as=state(audio)||(intro?.stage==='VOICE_WAITING'?'QUEUED':intro?.stage==='SENT'?'PENDING':'REVIEW');
- const vs=state(video)||(intro?.followup_status==='WAITING'?'QUEUED':'PENDING');
+ const vs=state(video)||(intro?.followup_status==='WAITING'?'QUEUED':['SENT','UNKNOWN','CANCELLED','SENDING'].includes(intro?.followup_status)?'REVIEW':'PENDING');
  return {audio:{state:as,canSend:!!(eligible&&ready&&!audio&&['SENT','VOICE_WAITING'].includes(intro?.stage))},
  video:{state:vs,canSend:!!(eligible&&ready&&!video&&intro?.stage==='VOICE_SENT'&&intro.followup_status==='WAITING'&&confirmed.includes(audio?.status))}};
 }
