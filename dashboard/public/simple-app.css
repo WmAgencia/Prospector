@@ -378,3 +378,37 @@ h1,h2,h3,h4{font-family:'Plus Jakarta Sans','DM Sans',sans-serif;letter-spacing:
 .page-load-track:after{content:"";display:block;width:42%;height:100%;background:#7167a9;border-radius:99px;animation:workspace-loading 1.3s ease-in-out infinite alternate}
 @keyframes workspace-loading{from{transform:translateX(0)}to{transform:translateX(135%)}}
 @media(prefers-reduced-motion:reduce){.page-load-track:after{animation:none}}
+
+/* Guinda Silva inbox structure: independent list, message and details columns. */
+.conversations-shell .chats.conv-grid{display:grid;grid-template-columns:minmax(215px,320px) minmax(0,1fr) minmax(235px,300px);gap:14px;background:transparent;border:0;box-shadow:none;border-radius:0;height:calc(100dvh - 150px);min-height:0;max-height:calc(100dvh - 150px);overflow:hidden}
+.conversations-shell .conv-col-list,.conversations-shell .conv-col-chat,.conversations-shell .conv-col-details{min-width:0;min-height:0;height:100%;max-height:none;overflow:hidden;display:flex;flex-direction:column;padding:0;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow)}
+.conversations-shell .chats-title{flex-shrink:0;padding:12px 14px}
+.conversations-shell .chat-list>.field{flex-shrink:0;margin:10px 12px;width:calc(100% - 24px);border-radius:20px;padding:9px 12px;font-size:13px}
+.conversations-shell .contacts-scroll{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+.conversations-shell .chat-person{padding:11px 14px;border-left:3px solid transparent}
+.conversations-shell .chat-person.selected{border-left-color:var(--accent,#7257bd)}
+.conversations-shell .chat-heading{flex-shrink:0;padding:10px 14px;gap:8px}
+.conversations-shell .message-feed{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;padding:16px 14px;gap:6px;background:radial-gradient(rgba(26,158,90,.04) 1px,transparent 1px) #f2f5f3;background-size:18px 18px}
+.conversations-shell .chat-panel .composer{flex-shrink:0;padding:10px 12px;border-top:1px solid var(--border)}
+.conversations-shell .chat-panel .composer input{border-radius:20px}
+.conv-side-tabs{display:flex;gap:5px;padding:10px;border-bottom:1px solid var(--border);flex-shrink:0}
+.conv-side-tabs button{flex:1;min-width:0;border:0;border-radius:8px;background:transparent;color:var(--muted);padding:9px 5px;font-size:11px;font-weight:650;cursor:pointer}
+.conv-side-tabs button.active{background:#eee9fa;color:#6743a5}
+.conv-details-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px}
+.conv-quick-intro{display:grid;gap:5px;margin:4px 0 13px}
+.conv-quick-intro strong{font-size:13px}.conv-quick-intro small{color:var(--muted);font-size:11px;line-height:1.5}
+.conv-quick-card{display:grid;gap:10px;padding:12px;margin-bottom:12px;border:1px solid var(--border);border-radius:11px}
+.conv-quick-title{display:grid;gap:4px;font-size:13px}.conv-media-status{font-size:11px;color:#946317}.conv-media-status.is-confirmed{color:#217d4b}
+.conv-quick-card audio,.conv-quick-card video{width:100%;max-width:100%;min-width:0}
+.conv-quick-card video{max-height:130px;border-radius:6px;background:#111}
+.conv-quick-card button{width:100%}.conv-quick-card button:disabled{opacity:.55;cursor:not-allowed}
+.conv-caption{font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto;margin:0;color:var(--muted)}
+.conv-detail-profile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px 16px;text-align:center}
+.conv-detail-profile small,.conv-detail-row small{font-size:11px;color:var(--muted)}
+.conv-detail-row{padding:10px 0;border-top:1px solid var(--border);display:grid;gap:4px}
+.conv-detail-row strong,.conv-detail-row a{font-size:12px;overflow-wrap:anywhere}.conv-detail-row a{color:var(--accent,#6743a5)}
+.conv-empty{padding:20px;text-align:center;color:var(--muted);font-size:12px}
+@media(min-width:1051px){.conversations-shell .body,.conversations-shell .content{min-height:0;overflow:hidden}.conversations-shell .content{padding-top:8px;padding-bottom:8px}}
+@media(min-width:1051px) and (max-width:1350px){.conversations-shell .chats.conv-grid{grid-template-columns:minmax(175px,24%) minmax(0,1fr) minmax(205px,27%);gap:8px}.conversations-shell .chat-heading{flex-wrap:wrap}}
+@media(max-width:1050px){.conversations-shell .chats.conv-grid{grid-template-columns:minmax(180px,32%) minmax(0,1fr);height:auto;max-height:none;overflow:visible}.conversations-shell .conv-col-list,.conversations-shell .conv-col-chat{height:65dvh}.conversations-shell .conv-col-details{grid-column:1/-1;height:auto;max-height:65dvh}.conversations-shell .conv-details-scroll{max-height:55dvh}}
+@media(max-width:650px){.conversations-shell .chats.conv-grid{grid-template-columns:1fr;gap:10px}.conversations-shell .conv-col-list{height:32dvh}.conversations-shell .conv-col-chat{height:60dvh}.conversations-shell .conv-col-details{height:auto}}
