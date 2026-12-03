@@ -67,7 +67,7 @@ import {qualifyWithGroq} from './groq-interest-check.mjs';
 import {agentStatus,tickSalesAgent,flushInterestAlerts} from './groq-sales-automation.mjs';
 import {classifyContact,setExistingClientRelationship,verifiedOwnerPhone,prospectorLeadEligible} from './whatsapp-roles.mjs';
 import {statusConcierge,flushPersonalNotices} from './personal-concierge.mjs';
-import {approachQueueStatus,enqueueApprovedApproaches,enrollAutonomousApproaches,cancelApproachQueue,tickApproachQueue,preloadApproachQueue} from './prospecting-queue.mjs';
+import {approachQueueStatus,enqueueApprovedApproaches,enrollAutonomousApproaches,cancelApproachQueue,tickApproachQueue,preloadApproachQueue,addTodayApproaches} from './prospecting-queue.mjs';
 import {ownerProspectionPaused} from './prospection-pause.mjs';
 import {resumeOwnerApprovedProspecting} from './prospection-resume.mjs';
 import {apply250DailyLimit,applyOwnerDailyLimit100,applyOwnerDailyLimit90} from './daily-approach-rollout.mjs';
@@ -686,6 +686,10 @@ async function handler(req,res){
    return respond(res,200,prospectingStepVerification({limit:Number(url.searchParams.get('limit')||50)}));
   }
   if(req.method==='GET'&&pathname==='/api/prospecting/queue')return respond(res,200,approachQueueStatus());
+  if(req.method==='POST'&&pathname==='/api/prospecting/queue/add-today'){
+   try{const result=addTodayApproaches(await json(req));notify();return respond(res,200,result);}
+   catch(e){return respond(res,409,{error:String(e.message).slice(0,220)});}
+  }
   if(req.method==='POST'&&pathname==='/api/prospecting/queue'){const r=enqueueApprovedApproaches(await json(req));if(r.status===202)notify();return respond(res,r.status,r.body);}
   if(req.method==='POST'&&pathname==='/api/prospecting/queue/cancel'){const r=cancelApproachQueue();notify();return respond(res,200,r);}
   if(req.method==='GET'&&pathname==='/api/maps/status')return respond(res,200,scraperStatus());

@@ -1046,6 +1046,20 @@ function pipelineGraphic(k){
  const stages=[['queued','Na fila'],['approaching','Em abordagem'],['interested','Interessados'],['conversing','Em atendimento']],values=stages.map(([key])=>Math.max(0,Number(k.counts?.[key])||0)),max=Math.max(1,...values);
  return '<section class="pipeline-graphic" aria-label="Resumo visual do funil"><div><span class="kicker">MOVIMENTO DA OPERAÇÃO</span><h3>Da conversa à oportunidade.</h3></div><div class="pipeline-bars">'+stages.map(([key,label],i)=>'<div><span>'+label+'</span><div class="pipeline-track"><i style="width:'+Math.round(values[i]/max*100)+'%"></i></div><strong>'+values[i]+'</strong></div>').join('')+'</div></section>';
 }
+let addingTodayQueue=false;
+async function addTodayQueue(){
+ if(addingTodayQueue)return;
+ addingTodayQueue=true;
+ try{
+  const answer=await confirmInApp({title:'Adicionar leads',description:'Escolha quantos leads autorizados deseja acrescentar à fila de hoje. A meta dos próximos dias não será alterada.',confirmLabel:'Aplicar',fields:'<label>Quantidade de leads<input type="number" name="quantity" min="1" max="250" step="1" value="30" required></label>'});
+  if(!answer)return;
+  const quantity=Number(answer.quantity);
+  if(!Number.isInteger(quantity)||quantity<1||quantity>250)throw Error('Informe uma quantidade entre 1 e 250.');
+  const out=await post('/api/prospecting/queue/add-today',{quantity,requestId:crypto.randomUUID()});
+  await loadKanban();
+  n(out.added+' lead(s) adicionados à fila de hoje. Limite de hoje: '+out.limit+'.'+(out.added<quantity?' Quantidade limitada por contatos autorizados, saldo ou capacidade disponível.':''));
+ }finally{addingTodayQueue=false;}
+}
 function overview(){
  if(platformContext.role==="master")return masterDashboard();
  const k=kanban||{columns:{queued:[],approaching:[],no_interest:[],interested:[],conversing:[]},counts:{},scheduledToday:{scheduled:0,pending:0,accepted:0}};
@@ -1065,7 +1079,7 @@ function overview(){
  ];
  const setupReady=startupChecks.every(x=>x.done);
  const startupPanel=setupReady?'':'<section class="setup-progress" aria-label="Prepare sua operação"><div><span class="kicker">COMECE POR AQUI</span><strong>Prepare seu espaço para prospectar</strong><p>Conexão, treinamento e saldo precisam estar prontos antes de iniciar uma operação.</p></div><div class="setup-items">'+startupChecks.map(x=>'<button type="button" data-tab="'+x.tab+'" class="setup-item '+(x.done?'done':'')+'"><span aria-hidden="true">'+(x.done?'✓':'○')+'</span>'+x.label+'</button>').join('')+'</div></section>';
- const stat=(label,value,description)=>'<div class="kanban-metric"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(description)+'</small></div>';
+ const stat=(label,value,description)=>'<div class="kanban-metric"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(description)+'</small>'+(label==='Na fila'?'<button type="button" class="secondary compact kanban-add-leads" data-action="add-today-queue">+ Adicionar</button>':'')+'</div>';
  const item=(lead,col)=>{
   const due=lead.blocked?'Não contatar':lead.nextEligibleAt?(lead.eligibleAgain?'Recontato liberado':'Retorna '+new Date(lead.nextEligibleAt).toLocaleDateString('pt-BR')):'';
   const note=col==='queued'?(lead.queueStatus==='UNKNOWN'?'Envio incerto — revisar antes de qualquer reenvio':lead.queueStatus==='SENDING'?'Envio em conferência':lead.queueStatus==='SENT'?'Aguardando confirmação do WhatsApp':'Aguardando a abordagem'):col==='approaching'?(lead.noResponse?'Aguardando resposta':'Abordagem iniciada'):col==='no_interest'?(due||'Sem interesse'):col==='interested'?'Interesse confirmado':'Em atendimento';
@@ -1648,6 +1662,7 @@ document.addEventListener("click",async ev=>{
  try{
   if(action==='refresh-pulse'){await loadPulse(true);return;}
   if(await platformAction(action,el))return;
+  if(action==='add-today-queue'){await addTodayQueue();return;}
   if(action==='chat-sync'){await loadChats();if(selectedThread)await loadConversationPanel(selectedThread,{force:true});return;}
   if(action==='chat-side-quick'||action==='chat-side-details'){conversationSideTab=action==='chat-side-quick'?'quick':'details';render();return;}
   if(action==='chat-panel-refresh'){await loadConversationPanel(selectedThread,{force:true});return;}
