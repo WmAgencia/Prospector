@@ -47,9 +47,9 @@ export function kanbanSnapshot({limit=120,at=Date.now(),period=null}={}){
    WHERE q.lead_id=l.id AND (
       (q.status IN ('QUEUED','SENDING','UNKNOWN') AND
        (b.status='ACTIVE' OR (q.status='UNKNOWN' AND strftime('%s',q.attempt_at)>=strftime('%s','now','-7 days'))))
-      OR (q.status='SENT' AND EXISTS(
+      OR (q.status='SENT' AND NOT EXISTS(
        SELECT 1 FROM prospecting_text_receipts tr WHERE tr.lead_id=q.lead_id AND tr.greeting_id=q.id
-        AND tr.kind='GREETING' AND tr.status NOT IN ('SENT','DELIVERED','READ')
+        AND tr.kind='GREETING' AND tr.status IN ('SENT','DELIVERED','READ')
       ))
     )
    ORDER BY q.created_at DESC LIMIT 1)

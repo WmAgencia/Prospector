@@ -75,7 +75,8 @@ import {offerAbStatus,attachOriginalAbAudio,setOfferAbPlan,tickOfferReferences} 
 import {saoPauloClock,insideApproachWindow} from './outreach-window.mjs';
 import {outreachConsentControl,requestOutreachConsentControl} from './outreach-consent-control.mjs';
 import {listLeadApprovals,approveLeadBatch,listApprovalNiches,setApprovalNichePriority,listApprovalDashboard} from './lead-approvals.mjs';
-import {conversationPanel,requestQuickPitch} from './conversation-quick-pitch.mjs';
+import {conversationPanel,requestQuickPitch,resolveConversationLead} from './conversation-quick-pitch.mjs';
+import {projectPayment,saveProjectPayment,projectFinance} from './project-payments.mjs';
 import {readPortfolioPitchAudio,portfolioPitchAudioEnabled} from './portfolio-pitch-audio.mjs';
 import {tickIntroductions,tickPitchFollowup,readPitchVideo} from './prospecting-introduction.mjs';
 import {reconcilePitchDeliveries,auditStuckPitchSteps,recoverVerifiedUnattemptedPitch,pitchDeliverySummary,pitchVideoBacklogStatus} from './pitch-delivery-verification.mjs';
@@ -553,6 +554,16 @@ async function handler(req,res){
   if(req.method==='GET'&&pathname==='/api/conversations/panel'){
    try{return respond(res,200,conversationPanel(url.searchParams.get('chatId')||''));}catch(e){return respond(res,404,{error:e.message});}
   }
+  if(['GET','POST'].includes(req.method)&&pathname==='/api/conversations/project-payment'){
+   try{
+    const input=req.method==='POST'?await json(req):{chatId:url.searchParams.get('chatId')};
+    const resolved=resolveConversationLead(input.chatId);
+    if(!resolved)return respond(res,404,{error:'Conversa não encontrada neste espaço.'});
+    const payment=req.method==='POST'?saveProjectPayment(resolved.lead.id,input):projectPayment(resolved.lead.id);
+    if(req.method==='POST')notify();
+    return respond(res,200,{payment,finance:projectFinance()});
+   }catch(e){return respond(res,409,{error:e.message});}
+  }
   if(req.method==='POST'&&pathname==='/api/conversations/quick-pitch'){
    try{const out=await requestQuickPitch(await json(req));notify();return respond(res,200,out);}catch(e){return respond(res,409,{error:e.message});}
   }
@@ -643,7 +654,7 @@ async function handler(req,res){
   if(req.method==='GET'&&pathname==='/api/prospecting'){return respond(res,200,listUnseenCompanies({city:url.searchParams.get('city')||'',niche:url.searchParams.get('niche')||'',status:url.searchParams.get('status')||'uncontacted',session:url.searchParams.get('session')||'',limit:1000}));}
   if(req.method==='POST'&&pathname==='/api/prospecting/approach-preview'){try{return respond(res,200,prepareApproaches(await json(req)));}catch(e){return respond(res,400,{error:String(e.message).slice(0,220)});}}
   if(req.method==='GET'&&pathname==='/api/kanban'){
-    try{return respond(res,200,kanbanSnapshot({period:kanbanPeriodFromQuery(url.searchParams)}));}
+    try{return respond(res,200,{...kanbanSnapshot({period:kanbanPeriodFromQuery(url.searchParams)}),projectFinance:projectFinance()});}
     catch(error){return respond(res,400,{error:String(error?.message||'Período inválido').slice(0,110)});}
    }
   if(req.method==='GET'&&pathname==='/api/sales/outcomes')return respond(res,200,salesOutcomes({limit:80}));

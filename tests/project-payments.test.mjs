@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'prospector-project-payments-'));
+process.env.PROSPECTOR_DATA_DIR=temp;
+const {db,run,one}=await import('../dashboard/db.mjs');
+const {splitPayment,projectPayment,saveProjectPayment,projectFinance}=await import('../dashboard/project-payments.mjs');
+const lead=(id,phone)=>run('INSERT INTO leads(id,business,phone,created_at,last_seen_at) VALUES(?,?,?,?,?)',id,id,phone,'2026-12-03T12:00:00Z','2026-12-03T12:00:00Z');
+test('payment split, independent installments, idempotency and locked paid total',()=>{
+ assert.deepEqual(splitPayment(65001),{entryCents:32501,deliveryCents:32500});
+ for(const invalid of [0,-1,1,1.5,NaN,500000001,'65000'])assert.throws(()=>splitPayment(invalid));
+ lead('p1','5515999100001');
+ assert.equal(projectPayment('p1'),null);
+ assert.equal(saveProjectPayment('p1',{totalCents:65000}).receivedCents,0);
+ const first=saveProjectPayment('p1',{totalCents:65000,markEntry:true});
+ assert.equal(first.receivedCents,32500);assert.equal(first.balanceCents,32500);
+ const repeat=saveProjectPayment('p1',{totalCents:65000,markEntry:true});
+ assert.equal(repeat.entryPaidAt,first.entryPaidAt);
+ assert.equal(one("SELECT COUNT(*) n FROM audit WHERE action='PROJECT_PAYMENT_RECEIVED' AND lead_id='p1'").n,1);
+ assert.throws(()=>saveProjectPayment('p1',{totalCents:70000}));
+ assert.equal(saveProjectPayment('p1',{totalCents:65000,markDelivery:true}).balanceCents,0);
+ assert.equal(projectFinance().receivedCents,65000);
+ assert.throws(()=>saveProjectPayment('missing',{totalCents:65000,markEntry:true}));
+});
+test('previous verified PIX is counted only once',()=>{
+ db.exec("CREATE TABLE IF NOT EXISTS sales_payment_intents(lead_id TEXT PRIMARY KEY,amount_cents INTEGER,entry_cents INTEGER,status TEXT,verified_at TEXT)");
+ lead('p2','5515999100002');
+ run("INSERT INTO sales_payment_intents VALUES(?,?,?,'PAYMENT_VERIFIED',?)",'p2',100000,50000,'2026-12-03T13:00:00Z');
+ assert.equal(projectPayment('p2').receivedCents,50000);
+ assert.equal(saveProjectPayment('p2',{totalCents:100000,markEntry:true}).receivedCents,50000);
+ assert.equal(projectFinance().receivedCents,115000);
+ assert.equal(saveProjectPayment('p2',{totalCents:100000,markDelivery:true}).receivedCents,100000);
+ assert.equal(projectFinance().receivedCents,165000);
+});
+test.after(()=>{db.close();fs.rmSync(temp,{recursive:true,force:true});});

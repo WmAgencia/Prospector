@@ -58,8 +58,10 @@ export function kanbanPeriodFromQuery(query,clock=new Date()){
 // Distinct send identifiers rather than persisted initial-contact reservations.
 // Legacy initial_contacts is only a fallback when it has no matching job row.
 export const PROSPECTING_EVENT_SQL=`
- SELECT lead_id FROM prospecting_batch_items WHERE status='SENT' AND attempt_at IS NOT NULL
-  AND (? IS NULL OR attempt_at>=?) AND (? IS NULL OR attempt_at<?)
+ SELECT q.lead_id FROM prospecting_batch_items q WHERE q.status='SENT' AND q.attempt_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM prospecting_text_receipts tr WHERE tr.lead_id=q.lead_id AND tr.greeting_id=q.id
+   AND tr.kind='GREETING' AND tr.status IN ('SENT','DELIVERED','READ'))
+  AND (? IS NULL OR q.attempt_at>=?) AND (? IS NULL OR q.attempt_at<?)
  UNION
  SELECT lead_id FROM jobs WHERE status='SENT' AND step_index=0 AND execution_id IS NOT NULL
   AND (? IS NULL OR updated_at>=?) AND (? IS NULL OR updated_at<?)
