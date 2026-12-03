@@ -1088,6 +1088,7 @@ function overview(){
    stat('Prospecções',metricValue(k.prospections??'—'),kanbanPeriod==='all'?'Abordagens enviadas':'Abordagens no período')+
   stat('Empresas acompanhadas',metricValue(total),'Com atividade registrada')+stat('Abordando',metricValue(k.counts?.approaching||0),'Em contato')+
   stat('Interessados',metricValue(k.counts?.interested||0),'Prioridade comercial')+stat('Conversando',metricValue(k.counts?.conversing||0),'Atendimento humano')+'</div>'+
+  (k.projectFinance?'<section class="panel"><div class="heading"><div><h3>Financeiro de projetos</h3><p>Recebimentos conferidos, separados das recargas de créditos.</p></div></div><div class="kanban-metrics">'+stat('Total recebido',moneyFromCents(k.projectFinance.receivedCents),'Parcelas pagas')+stat('A receber',moneyFromCents(k.projectFinance.balanceCents),'Parcelas pendentes')+stat('Valor dos projetos',moneyFromCents(k.projectFinance.totalCents),k.projectFinance.projects+' clientes')+'</div></section>':'')+
   (kanbanError?'<section class="panel" role="alert"><strong>Não foi possível atualizar o Kanban.</strong><p>'+esc(kanbanError)+'</p><button class="secondary compact" data-action="refresh-kanban">Tentar novamente</button></section>':'')+
   '<div class="kanban-board-title"><h3>Kanban de oportunidades</h3><small>'+(kanbanLoading?'Carregando prospecções...':kanbanPeriod==='all'?'Fila de hoje: '+(k.scheduledToday?.scheduled||0)+' selecionados · '+(k.scheduledToday?.accepted||0)+' aceitos pelo gateway.':'Contatos e abordagens do intervalo, com as confirmações de cada etapa.')+'</small></div>'+
   '<div class="kanban-columns" aria-label="Kanban comercial">'+definition.map(([key,label,description])=>
@@ -1153,6 +1154,32 @@ async function loadConversationPanel(id,{force=false}={}){
   if(selectedThread===id&&view==='conversations'){conversationPanelError=e.message;if(!conversationPanelData||conversationPanelData.chatId!==id){const box=q('#conversation-side-body');if(box)box.innerHTML=conversationSideBody(conversationThreads().find(t=>t.id===id));}}
  }finally{if(conversationPanelRequest===id)conversationPanelRequest=null;}
 }
+async function registerProjectPayment(chatId){
+ const chosen=conversationThreads().find(t=>t.id===chatId);
+ if(!chosen)return;
+ const data=await api('/api/conversations/project-payment?chatId='+encodeURIComponent(chatId));
+ if(selectedThread!==chatId)return;
+ const p=data.payment||{},entryPaid=!!p.entryPaidAt,deliveryPaid=!!p.deliveryPaidAt;
+ const fields='<label>Valor total do projeto (R$)<input type="number" name="total" min="0.02" max="5000000" step="0.01" required value="'+(p.totalCents!=null?(p.totalCents/100).toFixed(2):'')+'" '+(p.priceLocked?'readonly':'')+'></label>'+
+  '<label class="dialog-check"><input type="checkbox" name="entry" '+(entryPaid?'checked disabled':'')+'> Entrada (50%) — <strong data-project-entry>—</strong>'+(entryPaid?' · Pago':'')+'</label>'+
+  '<label class="dialog-check"><input type="checkbox" name="delivery" '+(deliveryPaid?'checked disabled':'')+'> Entrega (50%) — <strong data-project-delivery>—</strong>'+(deliveryPaid?' · Pago':'')+'</label>'+
+  '<p data-project-totals aria-live="polite"></p>';
+ const pending=confirmInApp({title:'Registrar pagamento',description:'Cliente: '+(chosen.business||chosen.name||chosen.phone)+'. Marque apenas parcelas cujo recebimento você conferiu. Valores recebidos não serão registrados novamente.',confirmLabel:'Salvar pagamento',fields});
+ const input=document.querySelector('.prospector-dialog[open] input[name="total"]');
+ if(input){const form=input.form;const update=()=>{
+  const cents=Math.max(0,Math.round(Number(input.value)*100)||0),a=Math.ceil(cents/2),b=cents-a;
+  form.querySelector('[data-project-entry]').textContent=moneyFromCents(a);
+  form.querySelector('[data-project-delivery]').textContent=moneyFromCents(b);
+  const received=(form.elements.entry.checked?a:0)+(form.elements.delivery.checked?b:0);
+  form.querySelector('[data-project-totals]').textContent='Recebido: '+moneyFromCents(received)+' · A receber: '+moneyFromCents(cents-received);
+ };form.addEventListener('input',update);update();}
+ const answer=await pending;
+ if(!answer||selectedThread!==chatId)return;
+ const totalCents=Math.round(Number(answer.total)*100);
+ const out=await post('/api/conversations/project-payment',{chatId,totalCents,markEntry:answer.entry==='on',markDelivery:answer.delivery==='on'});
+ if(kanban)kanban.projectFinance=out.finance;
+ n('Pagamento registrado. Total recebido: '+moneyFromCents(out.payment.receivedCents));
+}
 function conversations(){
  const all=conversationThreads(),threads=all.filter(t=>(!favoriteOnly||t.favorite)&&
   (!chatFilter||[t.name,t.whatsappName,t.business,t.phone].some(v=>String(v||'').toLowerCase().includes(chatFilter.toLowerCase()))));
@@ -1162,7 +1189,7 @@ function conversations(){
  const displayNumber=v=>{const p=String(v||'').replace(/\D/g,'');return /^55\d{10,11}$/.test(p)?'+55 ('+p.slice(2,4)+') '+p.slice(4,-4)+'-'+p.slice(-4):String(v||'');};
  const bubble=messages.map(m=>'<div class="bubble-wrap '+(m.direction==="out"?"out":"in")+'"><div class="bubble">'+esc(m.body||"[Mídia]")+'<small>'+stamp(m.at)+' · '+esc(m.direction==="out"?"Enviada":"Recebida")+'</small></div></div>').join("");
  const role=t=>t.contactRole?'<small class="contact-role-tag">'+esc(({OWNER:'Proprietário',EXISTING_CLIENT:'Cliente existente',PROSPECT_APPROACHED:'Abordado',INBOUND_NEW:'Novo contato',UNVERIFIED:'Não verificado'})[t.contactRole]||'Não verificado')+'</small>':'';
- const controls=chosen?'<div class="chat-profile-actions"><button type="button" class="secondary compact chat-favorite '+(chosen.favorite?'is-favorite':'')+'" data-action="favorite-contact" title="'+(chosen.favorite?'Remover dos favoritos':'Favoritar contato')+'" aria-pressed="'+!!chosen.favorite+'">'+(chosen.favorite?'★':'☆')+'</button><button type="button" class="secondary compact" data-action="edit-contact" title="Editar nome do contato">Editar</button></div>':'';
+ const controls=chosen?'<div class="chat-profile-actions"><button type="button" class="secondary compact chat-favorite '+(chosen.favorite?'is-favorite':'')+'" data-action="favorite-contact" title="'+(chosen.favorite?'Remover dos favoritos':'Favoritar contato')+'" aria-pressed="'+!!chosen.favorite+'">'+(chosen.favorite?'★':'☆')+'</button><button type="button" class="secondary compact" data-action="edit-contact" title="Editar nome do contato">Editar</button><button type="button" class="secondary compact" data-action="register-project-payment">Registrar pagamento</button></div>':'';
  return '<section class="chats conv-grid"><div class="chat-list conv-col-list"><div class="chats-title"><div><h3>Mensagens</h3><p>'+threads.length+' conversas</p></div><button type="button" class="secondary compact" data-action="chat-sync" title="Sincronizar conversas">Sincronizar</button></div><input id="chat-search" class="field" placeholder="Buscar nome ou número..." value="'+esc(chatFilter)+'"><div class="chat-contact-filters"><button type="button" class="secondary compact '+(!favoriteOnly?'active':'')+'" data-action="chat-all" aria-pressed="'+!favoriteOnly+'">Todas</button><button type="button" class="secondary compact '+(favoriteOnly?'active':'')+'" data-action="chat-favorites" aria-pressed="'+favoriteOnly+'">★ Favoritos ('+all.filter(t=>t.favorite).length+')</button></div><div class="contacts-scroll" tabindex="0" role="region" aria-label="Lista de contatos">' +
  (threads.length?threads.map(t=>'<button data-thread="'+esc(t.id)+'" class="chat-person '+(selectedThread===t.id?'selected':'')+'"><span class="avatar">'+esc(label(t)[0])+'</span><span class="info"><strong>'+esc(label(t))+(t.favorite?' <span class="favorite-star" aria-label="Favorito">★</span>':'')+'</strong><small>'+esc(displayNumber(t.phone))+'</small>'+role(t)+'</span><time>'+stamp(t.last_message_at)+'</time></button>').join(''):'<div class="empty">'+(favoriteOnly?'Nenhum contato favorito.':'Nenhuma conversa encontrada.')+'</div>')+
  '</div></div><div class="chat-panel conv-col-chat">'+(chosen?'<div class="chat-heading"><span class="avatar">'+esc(label(chosen)[0])+'</span><div><strong>'+esc(label(chosen))+'</strong><small>'+esc(displayNumber(chosen.phone))+'</small>'+role(chosen)+'</div>'+controls+chatHandoffButton(chosen)+'</div><div class="message-feed" id="messages" tabindex="0" role="region" aria-label="Histórico da conversa">'+(bubble||'<p class="empty">Carregando mensagens...</p>')+'</div><form class="composer" id="send-form"><input id="chat-text" autocomplete="off" maxlength="1500" placeholder="Escreva uma mensagem..." aria-label="Mensagem"><button class="primary" type="submit">Enviar ↗</button></form>':'<div class="chat-blank"><div class="big-icon">◉</div><h3>Suas conversas, organizadas.</h3><p>Selecione uma conversa para começar.</p></div>')+'</div>'+conversationSide(chosen)+'</section>';
@@ -1648,6 +1675,7 @@ document.addEventListener("click",async ev=>{
  try{
   if(action==='refresh-pulse'){await loadPulse(true);return;}
   if(await platformAction(action,el))return;
+  if(action==='register-project-payment'){await registerProjectPayment(selectedThread);return;}
   if(action==='chat-sync'){await loadChats();if(selectedThread)await loadConversationPanel(selectedThread,{force:true});return;}
   if(action==='chat-side-quick'||action==='chat-side-details'){conversationSideTab=action==='chat-side-quick'?'quick':'details';render();return;}
   if(action==='chat-panel-refresh'){await loadConversationPanel(selectedThread,{force:true});return;}
