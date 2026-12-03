@@ -270,6 +270,47 @@ export function preloadApproachQueue({at=new Date(),maxBatch=100}={}){
  return createAutonomousBatch(selected,at);
 }
 
+// Explicit same-day additions preserve the send worker's normal safeguards.
+export function addTodayApproaches({quantity,requestId}={},at=new Date()){
+ if(!Number.isInteger(quantity)||quantity<1||quantity>250||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId))throw Error('Informe uma quantidade de 1 a 250.');
+ return tx(()=>{
+  const day=daySP(at),prior=one("SELECT detail FROM audit WHERE action='TODAY_APPROACHES_ADDED' AND json_extract(detail,'$.requestId')=? LIMIT 1",requestId);
+  if(prior){const detail=JSON.parse(prior.detail);if(detail.day!==day||detail.requested!==quantity)throw Error('Solicitação já utilizada.');return detail;}
+  if(ownerProspectionPaused()||getSetting('paused',true)||getSetting('autonomous_outreach_enabled',false)!==true)throw Error('Operação pausada ou desativada. Nenhum contato adicionado.');
+  if(!insideApproachWindow(at))throw Error('Fora do horário de abordagem de hoje.');
+  closeStaleBatch(at);
+  let batch=currentBatch();
+  if(batch&&batch.origin!=='AUTONOMOUS')throw Error('Existe um lote manual ativo. Aguarde sua conclusão.');
+  const budget=dailyApproachBudget(at);
+  const pending=batch?(one("SELECT COUNT(*) n FROM prospecting_batch_items WHERE batch_id=? AND status='QUEUED'",batch.id)?.n||0):0;
+  const capacity=Math.max(0,250-budget.counted-pending);
+  const credits=availableApproachCredits();
+  const target=Math.min(quantity,capacity,credits==null?250:Math.max(0,credits-pending));
+  if(target<1)throw Error('Sem capacidade diária ou créditos disponíveis.');
+  const rows=orderNicheCandidates(all("SELECT id,business,city,phone,stage,segment FROM leads WHERE phone IS NOT NULL ORDER BY created_at DESC LIMIT 6000"));
+  const groups=new Map();
+  for(const lead of rows){const key=businessIdentity(lead);if(key){if(!groups.has(key))groups.set(key,[]);groups.get(key).push(lead);}}
+  const chosen=[],keys=new Set();
+  for(const lead of rows){
+   if(chosen.length>=target)break;
+   if(!['DISCOVERED','NO_INTEREST'].includes(lead.stage)||!documentedOptIn(lead.id)||!eligibleLead(lead.id,'',false,true))continue;
+   if(batch&&one('SELECT 1 FROM prospecting_batch_items WHERE batch_id=? AND lead_id=?',batch.id,lead.id))continue;
+   const key=businessIdentity(lead);
+   if(key&&(keys.has(key)||(groups.get(key)||[]).some(other=>other.id!==lead.id&&(unsafeSister(other,at.getTime())||one("SELECT 1 FROM prospecting_batch_items WHERE lead_id=? AND status IN ('QUEUED','SENDING','UNKNOWN')",other.id)))))continue;
+   chosen.push(lead);if(key)keys.add(key);
+  }
+  if(!chosen.length)throw Error('Nenhum lead autorizado e elegível disponível.');
+  const created=at.toISOString();
+  if(!batch){batch={id:id()};run("INSERT INTO prospecting_batches(id,status,created_at,updated_at,origin) VALUES(?,'ACTIVE',?,?,'AUTONOMOUS')",batch.id,created,created);}
+  for(const lead of chosen)run("INSERT INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,created_at) VALUES(?,?,?,?,'QUEUED',?)",id(),batch.id,lead.id,lead.phone,created);
+  const limit=Math.min(250,Math.max(budget.limit,budget.counted+pending+chosen.length));
+  setSetting('daily_approach_override',{day,limit});
+  const result={requestId,day,requested:quantity,added:chosen.length,queued:pending+chosen.length,limit,batchId:batch.id};
+  audit('TODAY_APPROACHES_ADDED',null,result);
+  return result;
+ });
+}
+
 let locked=false;
 export async function tickApproachQueue(deps={}){
  if(ownerProspectionPaused())return {status:'PAUSED_BY_OWNER'};
