@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+const dir=fs.mkdtempSync(os.tmpdir()+'/owner-report-only-');
+process.env.PROSPECTOR_DATA_DIR=dir;
+process.env.PROSPECTOR_OWNER_DAILY_REPORT_ONLY='true';
+const n=await import('../dashboard/notifications.mjs');
+const d=await import('../dashboard/db.mjs');
+test('owner report-only policy preserves records and schedules a single report from 20h Sao Paulo',()=>{
+ const before=new Date('2026-12-03T22:59:59Z'),due=new Date('2026-12-03T23:00:00Z');
+ d.setSetting('owner_report_hour',9);
+ d.setSetting('sales_daily_report_enabled',false);
+ d.setSetting('owner_notifications_enabled',false);
+ assert.equal(n.scheduleReport(before),false);
+ assert.equal(n.queueNotice('test-interest','GROQ_HOT_LEAD','Interested'),true);
+ assert.equal(d.one('SELECT status FROM owner_notices WHERE unique_key=?','test-interest').status,'MUTED');
+ n.queueNotice('daily:2026-12-02','DAILY_REPORT','Previous report');
+ assert.equal(n.scheduleReport(due),true);
+ assert.equal(n.scheduleReport(due),false);
+ assert.equal(d.one('SELECT status FROM owner_notices WHERE unique_key=?','daily:2026-12-02').status,'MUTED');
+ assert.equal(n.ownerNoticeAllowed('DAILY_REPORT','daily:2026-12-03',before),false);
+ assert.equal(n.ownerNoticeAllowed('DAILY_REPORT','daily:2026-12-03',due),true);
+ assert.equal(n.ownerNoticeAllowed('DAILY_REPORT','daily:2026-12-02',due),false);
+ for(const kind of ['PERSONAL_INBOUND','PAYMENT_RECEIPT','SALES_OUTCOME','SALES_REQUEST','PITCH_DELIVERY_ISSUE','GROQ_HOT_LEAD'])assert.equal(n.ownerNoticeAllowed(kind,'test',due),false);
+});
+test('other tenant remains unchanged',()=>{
+ process.env.PROSPECTOR_TENANT_ID='test-external';
+ process.env.PROSPECTOR_TENANT_INTERNAL='false';
+ assert.equal(n.dailyReportOnly(),false);
+ assert.equal(n.ownerNoticeAllowed('GROQ_HOT_LEAD','test'),true);
+ delete process.env.PROSPECTOR_TENANT_ID;
+ delete process.env.PROSPECTOR_TENANT_INTERNAL;
+});
+test.after(()=>{d.db.close();fs.rmSync(dir,{recursive:true,force:true});});

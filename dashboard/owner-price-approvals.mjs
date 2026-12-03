@@ -3,6 +3,7 @@ import {db,one,all,run,id,now,getThread,addMessage,audit} from './db.mjs';
 import {selectedWaSession,waControlStatus,waRequest} from './waakg-control.mjs';
 import {verifiedOwnerPhone,classifyContact,hasExistingClientRelationship} from './whatsapp-roles.mjs';
 import {personalPhone} from './personal-concierge.mjs';
+import {dailyReportOnly} from './notifications.mjs';
 import {conversationAuthorized,operatorOffer} from './operator-outreach.mjs';
 import {fixedOfferPriceReply} from './portfolio-offer-550.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
@@ -75,6 +76,7 @@ async function businessPhone(session,deps){
  return value.split('@')[0].split(':')[0];
 }
 export async function flushPriceApprovals(deps={}){
+ if(dailyReportOnly())return {sent:0};
  if(!configured())return {sent:0};
  const transmit=deps.transmit||waRequest;let sent=0;
  for(const r of all("SELECT * FROM owner_price_approvals WHERE state='PENDING' AND notice_state='PENDING' ORDER BY created_at LIMIT 20")){
