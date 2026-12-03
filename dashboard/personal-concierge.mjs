@@ -1,7 +1,7 @@
 // Private inbound concierge: classify the *request*, never infer personal traits.
 // Notices are independent of customer autoreplies and idempotent per contact.
 import {one,all,run,now} from './db.mjs';
-import {queueNotice} from './notifications.mjs';
+import {queueNotice,dailyReportOnly} from './notifications.mjs';
 import {verifiedOwnerPhone} from './whatsapp-roles.mjs';
 import {waControlStatus,waIdentityStatus,waRequest,selectedWaSession} from './waakg-control.mjs';
 
@@ -44,6 +44,7 @@ export function statusConcierge(){
 }
 let busy=false;
 export async function flushPersonalNotices(deps={}){
+ if(dailyReportOnly())return 0;
  if(busy||process.env.PROSPECTOR_PERSONAL_NOTICES_ENABLED!=='true'||!personalPhone()||
    !one("SELECT id FROM owner_notices WHERE kind='PERSONAL_INBOUND' AND status='PENDING' LIMIT 1"))return 0;
  busy=true;
