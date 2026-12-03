@@ -33,6 +33,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS prospecting_batch_items(
  status TEXT NOT NULL,attempt_at TEXT,created_at TEXT NOT NULL)`);
 run("INSERT OR IGNORE INTO prospecting_batches(id,status,created_at,updated_at,origin) VALUES(?,?,?,?,?)",
  'batch-test','COMPLETED','2026-11-20T14:00:00Z','2026-11-20T14:00:00Z','MANUAL');
+run("INSERT INTO prospecting_batches(id,status,created_at,updated_at,origin) VALUES(?,?,?,?,?)",'batch-repeat','COMPLETED','2026-11-20T14:00:00Z','2026-11-20T14:00:00Z','MANUAL');
 function lead(id,phone,status='DISCOVERED'){
  const iso='2026-10-01T12:00:00Z';
  run('INSERT INTO leads(id,business,phone,stage,contact_permission,created_at,last_seen_at) VALUES(?,?,?,?,?,?,?)',
@@ -40,7 +41,7 @@ function lead(id,phone,status='DISCOVERED'){
 }
 function event(id,leadId,phone,status,at){
  run('INSERT INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,attempt_at,created_at) VALUES(?,?,?,?,?,?,?)',
- id,'batch-test',leadId,phone,status,at,at);
+ id,id==='same-day-repeat'?'batch-repeat':'batch-test',leadId,phone,status,at,at);
  if(status==='SENT')run("INSERT INTO prospecting_text_receipts(lead_id,greeting_id,kind,session_id,jid,attempted_at,status) VALUES(?,?,'GREETING','test',?,?,'SENT')",leadId,id,phone+'@s.whatsapp.net',at);
 }
 lead('lead-today','5515999111101');
