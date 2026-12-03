@@ -3,6 +3,16 @@ import {one,all,run,id,now,getSetting,audit,phone} from './db.mjs';
 const TZ='America/Sao_Paulo';
 export function localDay(ts=new Date()){return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(ts));}
 export function localHour(ts=new Date()){return Number(new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'2-digit',hour12:false}).format(new Date(ts)))%24;}
+// Owner's opt-in: retain activity records, but send only the daily report.
+export const dailyReportOnly=()=>process.env.PROSPECTOR_OWNER_DAILY_REPORT_ONLY==='true'&&(!process.env.PROSPECTOR_TENANT_ID||process.env.PROSPECTOR_TENANT_INTERNAL==='true');
+export function ownerNoticeAllowed(kind,key,at=new Date()){
+ if(!dailyReportOnly())return true;
+ return kind==='DAILY_REPORT'&&key==='daily:'+localDay(at)&&localHour(at)>=20;
+}
+export function mutePendingOwnerNotices(at=new Date()){
+ if(!dailyReportOnly())return 0;
+ return run("UPDATE owner_notices SET status='MUTED',updated_at=?,error='Notificações diárias apenas' WHERE status='PENDING' AND (kind<>'DAILY_REPORT' OR unique_key<>?)",now(),'daily:'+localDay(at)).changes;
+}
 const valid=s=>{const p=phone(s);return p&&p.startsWith('55')&&p.length>=12&&p.length<=13?p:null;};
 export function targetNumber(connectedId) {
  const a=valid(getSetting('owner_phone_a','')),b=valid(getSetting('owner_phone_b',''));
@@ -15,7 +25,8 @@ export function targetNumber(connectedId) {
 }
 export function queueNotice(key,kind,message,leadId=null){
  if(!key||!message)return false;
- const result=run("INSERT OR IGNORE INTO owner_notices(id,unique_key,kind,lead_id,message,status,created_at,updated_at) VALUES(?,?,?,?,?,'PENDING',?,?)",id(),String(key),kind,leadId,message,now(),now());
+ const status=dailyReportOnly()&&kind!=='DAILY_REPORT'?'MUTED':'PENDING';
+ const result=run("INSERT OR IGNORE INTO owner_notices(id,unique_key,kind,lead_id,message,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",id(),String(key),kind,leadId,message,status,now(),now());
  return result.changes>0;
 }
 function localFilter(rows,key,date){return rows.filter(x=>localDay(x[key])===date);}
@@ -40,18 +51,21 @@ export function reportText(s){
  '','Os números contam leads únicos em cada métrica no dia.'].join('\n');
 }
 export function scheduleReport(nowDate=new Date()){
- if(!getSetting('owner_notifications_enabled',false)&&!getSetting('sales_daily_report_enabled',true))return false;
- const hour=Number(getSetting('owner_report_hour',20));
+ if(!dailyReportOnly()&&!getSetting('owner_notifications_enabled',false)&&!getSetting('sales_daily_report_enabled',true))return false;
+ mutePendingOwnerNotices(nowDate);
+ const hour=dailyReportOnly()?20:Number(getSetting('owner_report_hour',20));
  if(localHour(nowDate)<hour)return false;
  const day=localDay(nowDate);
  return queueNotice('daily:'+day,'DAILY_REPORT',reportText(dailyReport(day)));
 }
 export async function flushNotices(sock){
- if(!getSetting('owner_notifications_enabled',false)||!sock?.user?.id)return 0;
+ if((!dailyReportOnly()&&!getSetting('owner_notifications_enabled',false))||!sock?.user?.id)return 0;
+ mutePendingOwnerNotices();
  const number=targetNumber(sock.user.id);
  if(!number)return 0;
  let count=0;
  for(const msg of all("SELECT * FROM owner_notices WHERE status='PENDING' ORDER BY created_at LIMIT 5")){
+  if(!ownerNoticeAllowed(msg.kind,msg.unique_key))continue;
   const reserved=run("UPDATE owner_notices SET status='SENDING',updated_at=? WHERE id=? AND status='PENDING'",now(),msg.id);
   if(!reserved.changes)continue;
   try{
