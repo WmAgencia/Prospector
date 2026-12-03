@@ -16,7 +16,7 @@ import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {explicitInterest,qualifyWithGroq,classifyPitchResponse} from './groq-interest-check.mjs';
 import {classifyStageSeven,stageSevenEnabled} from './francisca-stage7.mjs';
 import {franciscaClosingEnabled,planFranciscaTurn,closingOffer} from './francisca-commercial.mjs';
-import {queueNotice} from './notifications.mjs';
+import {queueNotice,ownerNoticeAllowed,mutePendingOwnerNotices} from './notifications.mjs';
 import {queueProspectorFarewell} from './prospector-farewell.mjs';
 import {testModeAllowed,reviewGroqReply} from './groq-live-test-guard.mjs';
 import {classifyInbound,firstGreeting,personalPhone} from './personal-concierge.mjs';
@@ -454,6 +454,7 @@ export async function tickSalesAgent(deps={}){
 }
 let notifying=false;
 export async function flushInterestAlerts(deps={}){
+ mutePendingOwnerNotices();
  const target=ownerTarget();if(notifying||!one("SELECT id FROM owner_notices WHERE kind IN ('GROQ_HOT_LEAD','SALES_OUTCOME','DAILY_REPORT','PAYMENT_RECEIPT','SALES_REQUEST','PITCH_DELIVERY_ISSUE') AND status='PENDING' LIMIT 1"))return 0;
  notifying=true;
  try{
@@ -461,6 +462,7 @@ export async function flushInterestAlerts(deps={}){
   if(!wa.connected||!session)return 0;
   let delivered=0;
   for(const entry of all("SELECT * FROM owner_notices WHERE kind IN ('GROQ_HOT_LEAD','SALES_OUTCOME','DAILY_REPORT','PAYMENT_RECEIPT','SALES_REQUEST','PITCH_DELIVERY_ISSUE') AND status='PENDING' ORDER BY created_at LIMIT 5")){
+   if(!ownerNoticeAllowed(entry.kind,entry.unique_key))continue;
    const toGroup=entry.kind==='GROQ_HOT_LEAD';
    const group=String(process.env.PROSPECTOR_GROUP_IMPORT_JID||'').trim();
    if(toGroup){
