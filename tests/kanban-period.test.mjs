@@ -41,6 +41,7 @@ function lead(id,phone,status='DISCOVERED'){
 function event(id,leadId,phone,status,at){
  run('INSERT INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,attempt_at,created_at) VALUES(?,?,?,?,?,?,?)',
  id,'batch-test',leadId,phone,status,at,at);
+ if(status==='SENT')run("INSERT INTO prospecting_text_receipts(lead_id,greeting_id,kind,session_id,jid,attempted_at,status) VALUES(?,?,'GREETING','test',?,?,'SENT')",leadId,id,phone+'@s.whatsapp.net',at);
 }
 lead('lead-today','5515999111101');
 lead('lead-old','5515999111102');
@@ -80,4 +81,15 @@ test('week, month and custom filter the Kanban cards consistently',()=>{
  assert.equal(month.prospections,4);
  const all=kanbanSnapshot({period:kanbanPeriodFromQuery(query('all'),clock)});
  assert.equal(all.prospections,5);
+});
+
+test('a batch accepted by the gateway is not a confirmed prospecting action',()=>{
+ lead('lead-accepted','5515999111108');
+ event('accepted-today','lead-accepted','5515999111108','SENT','2026-11-20T14:00:00Z');
+ run("UPDATE prospecting_text_receipts SET status='ACCEPTED' WHERE greeting_id='accepted-today'");
+ const today=kanbanPeriodFromQuery(query('today'),clock);
+ assert.equal(prospectingPeriodSnapshot(today).total,1);
+ assert.ok(kanbanSnapshot({period:today}).columns.queued.some(x=>x.id==='lead-accepted'));
+ run("UPDATE prospecting_text_receipts SET status='DELIVERED' WHERE greeting_id='accepted-today'");
+ assert.equal(prospectingPeriodSnapshot(today).total,2);
 });
