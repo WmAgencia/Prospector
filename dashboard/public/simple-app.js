@@ -140,7 +140,7 @@ function confirmInApp({title,description,confirmLabel='Confirmar',fields='',dang
   // Handle confirmation locally: the application's global submit handler
   // prevents native form submission, including method="dialog".
   const form=dialog.querySelector('form');
-  form.addEventListener('submit',event=>{
+  dialog.addEventListener('submit',event=>{
    event.preventDefault();event.stopPropagation();
    if(form.reportValidity()&&dialog.open)dialog.close('confirm');
   });
