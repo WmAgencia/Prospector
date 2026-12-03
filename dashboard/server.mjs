@@ -1298,10 +1298,10 @@ setTimeout(()=>{
 },12500).unref();
 server.listen(port,host,()=>{console.log('Prospector: http://'+host+':'+port);if(process.env.WHATSAPP_TRANSPORT==='waakg'){console.info('[whatsapp] WA-AKG gateway selected; legacy Baileys restore disabled');}else{restoreWhatsAppSession().then(r=>{if(r.restored)console.log('[whatsapp] Restaurando sessão persistida');}).catch(e=>console.error('[whatsapp] Falha ao restaurar sessão:',e.message));}});
 
-if(process.env.PROSPECTOR_PRODUCTION_VERIFY_ENABLED==='true'){
+if(!dailyReportOnly()&&process.env.PROSPECTOR_PRODUCTION_VERIFY_ENABLED==='true'){
  setTimeout(()=>import('./production-verification.mjs').then(m=>m.runProductionVerification()).then(result=>console.info('[production verification]',JSON.stringify(result))).catch(()=>console.warn('[production verification]',JSON.stringify({state:'FAILED',recipientSuffix:'7336',delivery:'UNVERIFIED_ON_PHONE'}))),6000).unref();
 }
-if(process.env.PROSPECTOR_OWNER_APPROVAL_DEMO_ENABLED==='true'){
+if(!dailyReportOnly()&&process.env.PROSPECTOR_OWNER_APPROVAL_DEMO_ENABLED==='true'){
  setTimeout(()=>import('./owner-price-approvals.mjs').then(m=>m.sendOwnerPriceDemo(process.env.PROSPECTOR_OWNER_APPROVAL_DEMO_ID)).then(result=>console.info('[owner price demo]',JSON.stringify(result))).catch(()=>console.warn('[owner price demo]',JSON.stringify({state:'FAILED',customerMessagesSent:0}))),6000).unref();
 }
 
