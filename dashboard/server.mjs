@@ -36,7 +36,7 @@ import {importOfficial} from './official-import.mjs';
 import {siteAudit} from './site-audit.mjs';
 import {productionList,offer,manualAccept,move,approveAndQueue,closeDeal,brief} from './production.mjs';
 import {evaluateDecision,selectAutomationForLead} from './automation-router.mjs';
-import {dailyReport,reportText,targetNumber,scheduleReport,queueNotice,localDay} from './notifications.mjs';
+import {dailyReport,reportText,targetNumber,scheduleReport,queueNotice,localDay,dailyReportOnly,mutePendingOwnerNotices} from './notifications.mjs';
 import {salesOutcomes} from './sales-outcomes.mjs';
 import {SITE_AVERAGE_PRICE_BRL} from './sales-policy.mjs';
 import {syncPublishedSamples} from './studio-sync.mjs';
@@ -1011,9 +1011,21 @@ const audioTranscriptionTimer=setInterval(()=>{
 const customerAiTimer=setInterval(()=>{
   if(ownerProspectionPaused())return;
  if(process.env.PROSPECTOR_INTEREST_ALERTS_ENABLED!=='true'&&process.env.AI_CONVERSATION_AUTOSEND!=='true'&&process.env.PROSPECTOR_INBOUND_AUTOREPLY_ENABLED!=='true'&&process.env.PROSPECTOR_PERSONAL_NOTICES_ENABLED!=='true'&&process.env.PROSPECTOR_LIVE_TEST_ENABLED!=='true'&&getSetting('sales_followup_enabled',true)!==true&&getSetting('sales_daily_report_enabled',true)!==true)return;
- try{scheduleReport();}catch(e){console.warn('[daily sales report]',String(e?.message||e).slice(0,70));}
- tickSalesAgent().then(async()=>{const prices=await flushPriceApprovals();return Number(prices.sent||0)+await flushInterestAlerts()+await flushPersonalNotices();}).then(sent=>{if(sent)notify();}).catch(e=>console.warn('[customer ai]',String(e?.message||e).slice(0,130)));
+ if(!dailyReportOnly())try{scheduleReport();}catch(e){console.warn('[daily sales report]',String(e?.message||e).slice(0,70));}
+ tickSalesAgent().then(async()=>{if(dailyReportOnly())return 0;const prices=await flushPriceApprovals();return Number(prices.sent||0)+await flushInterestAlerts()+await flushPersonalNotices();}).then(sent=>{if(sent)notify();}).catch(e=>console.warn('[customer ai]',String(e?.message||e).slice(0,130)));
 },6000);
+// The owner's daily report is independent of paused prospecting or AI.
+if(dailyReportOnly()){
+ mutePendingOwnerNotices();
+ const reportOnlyTick=async()=>{
+  try{
+   scheduleReport();
+   if(process.env.WHATSAPP_TRANSPORT==='waakg'&&await flushInterestAlerts())notify();
+  }catch(e){console.warn('[owner daily report]',String(e?.message||e).slice(0,70));}
+ };
+ const timer=setInterval(reportOnlyTick,6000);timer.unref();
+ setTimeout(reportOnlyTick,10000).unref();
+}
 const autonomousQueueTimer=setInterval(()=>{
   if(ownerProspectionPaused())return;
  try{
