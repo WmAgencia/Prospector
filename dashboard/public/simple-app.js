@@ -137,6 +137,13 @@ function confirmInApp({title,description,confirmLabel='Confirmar',fields='',dang
   // A submit-type cancel button leaves the native dialog stuck on invalid forms.
   const cancel=()=>{if(dialog.open)dialog.close('cancel');else{dialog.remove();resolve(null);}};
   dialog.querySelector('[data-dialog-cancel]').addEventListener('click',cancel);
+  // Handle confirmation locally: the application's global submit handler
+  // prevents native form submission, including method="dialog".
+  const form=dialog.querySelector('form');
+  dialog.addEventListener('submit',event=>{
+   event.preventDefault();event.stopPropagation();
+   if(form.reportValidity()&&dialog.open)dialog.close('confirm');
+  });
   dialog.addEventListener('cancel',()=>{dialog.returnValue='cancel';});
   dialog.addEventListener('click',event=>{if(event.target===dialog)cancel();});
   dialog.addEventListener('close',()=>{
@@ -1051,7 +1058,7 @@ async function addTodayQueue(){
  if(addingTodayQueue)return;
  addingTodayQueue=true;
  try{
-  const answer=await confirmInApp({title:'Adicionar leads',description:'Escolha quantos leads autorizados deseja acrescentar à fila de hoje. A meta dos próximos dias não será alterada.',confirmLabel:'Aplicar',fields:'<label>Quantidade de leads<input type="number" name="quantity" min="1" max="250" step="1" value="30" required></label>'});
+  const answer=await confirmInApp({title:'Adicionar leads',description:'Escolha quantos leads autorizados deseja acrescentar à fila de hoje. A meta dos próximos dias não será alterada.',confirmLabel:'Aplicar',fields:'<label style="display:grid;gap:8px">Quantidade de leads<input class="field" type="number" name="quantity" min="1" max="250" step="1" value="30" required></label>'});
   if(!answer)return;
   const quantity=Number(answer.quantity);
   if(!Number.isInteger(quantity)||quantity<1||quantity>250)throw Error('Informe uma quantidade entre 1 e 250.');
@@ -1849,6 +1856,7 @@ document.addEventListener("keydown",ev=>{
  if(ev.target?.id==="chat-text"&&ev.key==="Enter"&&!ev.isComposing){ev.preventDefault();q("#send-form")?.requestSubmit();}
 });
 document.addEventListener("submit",async ev=>{
+ if(ev.target.closest?.("dialog.prospector-dialog"))return;
  ev.preventDefault();
  if(await platformSubmit(ev))return;
 
