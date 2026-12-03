@@ -55,8 +55,9 @@ export function scheduleReport(nowDate=new Date()){
  mutePendingOwnerNotices(nowDate);
  const hour=dailyReportOnly()?20:Number(getSetting('owner_report_hour',20));
  if(localHour(nowDate)<hour)return false;
- const day=localDay(nowDate);
- return queueNotice('daily:'+day,'DAILY_REPORT',reportText(dailyReport(day)));
+ const day=localDay(nowDate),key='daily:'+day;
+ if(one('SELECT id FROM owner_notices WHERE unique_key=?',key))return false;
+ return queueNotice(key,'DAILY_REPORT',reportText(dailyReport(day)));
 }
 export async function flushNotices(sock){
  if((!dailyReportOnly()&&!getSetting('owner_notifications_enabled',false))||!sock?.user?.id)return 0;
