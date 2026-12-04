@@ -55,6 +55,8 @@ import {sendOneTimeFranciscaTrial} from './francisca-owner-trial.mjs';
 import {createPulse} from './prospector-pulse.mjs';
 import {archiveOwnedPulsePair} from './pulse-owned-archive.mjs';
 import {managedSessions as pulseManagedSessions} from './waakg-session-registry.mjs';
+import {createPhonePairing} from './waakg-phone-pairing.mjs';
+import {isManagedSession as pairingSessionOwned} from './waakg-session-registry.mjs';
 import {waRequest,waControlStatus,waOperationalStatus,waSessionList,waCreateSession,waIdentityStatus,waConnect,waGetQR,waDisconnect,selectedWaSession} from './waakg-control.mjs';
 import {gatewayConnectionView,refreshGatewayConnection} from './waakg-live-status.mjs';
 import {prospectingList,prospectingSearch} from './prospecting-search.mjs';
@@ -499,6 +501,7 @@ if(process.env.PROSPECTOR_ARCHIVE_OWN_TEST_PAIR==='2026-11-30-v1'&&(!process.env
   }catch(e){console.warn('[pulse archive own pair]',JSON.stringify({state:'UNCONFIRMED',reason:String(e.message||e).replace(/\d{10,15}/g,'[redacted]').slice(0,130)}));}
  },12000).unref();
 }
+const pairWhatsappPhone=createPhonePairing({isManaged:pairingSessionOwned,status:waControlStatus,connect:waConnect,request:waRequest});
 async function handler(req,res){
  try{
   securityHeaders(res);
@@ -638,6 +641,10 @@ async function handler(req,res){
   if(req.method==='POST'&&pathname==='/api/whatsapp/sessions'){const v=await json(req);return respond(res,201,await waCreateSession(v.name));}
   if(req.method==='GET'&&pathname==='/api/whatsapp/status')return respond(res,200,url.searchParams.get('sessionId')?await waControlStatus(url.searchParams.get('sessionId')):await waOperationalStatus());
   if(req.method==='GET'&&pathname==='/api/whatsapp/qr')return respond(res,200,await waGetQR(url.searchParams.get('sessionId')||undefined));
+  if(req.method==='POST'&&pathname==='/api/whatsapp/pair'){
+   try{return respond(res,200,await pairWhatsappPhone(await json(req)));}
+   catch(e){return respond(res,400,{ok:false,error:String(e.message).slice(0,180)});}
+  }
   if(req.method==='POST'&&pathname==='/api/whatsapp/connect'){try{const v=await json(req);return respond(res,200,await waConnect(v.sessionId));}catch(e){return respond(res,503,{ok:false,error:String(e.message).slice(0,220)});}}
   if(req.method==='POST'&&pathname==='/api/whatsapp/disconnect'){try{const v=await json(req);return respond(res,200,await waDisconnect(v.sessionId));}catch(e){return respond(res,503,{ok:false,error:String(e.message).slice(0,220)});}}
   if(req.method==='GET'&&pathname==='/api/prospecting'){return respond(res,200,listUnseenCompanies({city:url.searchParams.get('city')||'',niche:url.searchParams.get('niche')||'',status:url.searchParams.get('status')||'uncontacted',session:url.searchParams.get('session')||'',limit:1000}));}
