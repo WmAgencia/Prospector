@@ -47,3 +47,18 @@ export function interestedAfterProposal(text=''){
  return /\b(?:tenho interesse|temos interesse|estou interessado|estamos interessados|achei interessante|gostei|gostamos|faz sentido|quero fazer|queremos fazer|quero fechar|vamos fechar|vamos marcar|pode marcar|vamos conversar|podemos conversar|quero conversar|me liga|pode me ligar|pode ligar|me chama|quero saber mais|quero entender melhor|quero ver|pode mostrar|manda a previa|manda um exemplo|como podemos comecar|quando podemos comecar|qual o valor|quanto custa|qual o preco|vamos agendar|podemos agendar)\b/.test(s)||
  /^(?:sim|claro|pode sim|com certeza|vamos|pode|quero)[.!? ]*$/.test(s);
 }
+
+
+// Voice transcription is not itself permission. Require a clear affirmative
+// response to the specific preceding request, and defer questions, timing
+// conditions, negations and quoted/third-person statements to review.
+export function acceptsTranscribedProposalAudio(text=''){
+ const s=norm(text);
+ if(!s||s.length>280||declinesProposalAudio(s)||negative(s))return false;
+ if(/\b(?:nao|nunca|jamais|talvez|se (?:puder|for|quiser)|quando (?:eu|a gente|nos)|mais tarde|amanha|depois|outro dia|perguntou|disse que|sera que|nao sei)\b/.test(s)||s.includes('?'))return false;
+ if(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]*$/.test(s))return false;
+ if(acceptsProposalAudio(s))return true;
+ // Spoken replies frequently include a salutation and a short courtesy.
+ const cleaned=s.replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]+/,'').replace(/[,!. ]+(?:obrigad[oa]|valeu|por gentileza|por favor|tudo bem)[.! ]*$/,'').trim();
+ return acceptsProposalAudio(cleaned)||/^(?:(?:sim|claro|com certeza|beleza)[,! .]+)?(?:pode(?: sim)?(?: me)? (?:enviar|mandar)|manda|envia)(?: (?:o |um |a |essa )?(?:audio|proposta|oferta))?[,!. ]*(?:sim|ai|pra mim|aqui|sem problema|fica a vontade)[.! ]*$/.test(cleaned);
+}
