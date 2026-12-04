@@ -199,7 +199,7 @@ export function recordInboundTranscript({sessionId:sid,jid,unique,content:text,s
  if(firstInbound&&state==='REVIEW'&&configuredClosing()?.mode!=='complete')queueInboundBrief({leadId:lead.id,phone:lead.phone,body:content,source:source==="AUDIO"?"WHATSAPP_AUDIO":"WHATSAPP_INBOUND"});
  const introRoute=['HUMAN','AUDIO_REVIEW'].includes(state)?{managed:true,queueAi:false,state:'HUMAN'}:
   identity.role==='PROSPECT_APPROACHED'?
-  routeIntroductionReply({leadId:lead.id,providerId:unique,body:content,inboxState:state,receivedAt:at}):{managed:false,queueAi:true};
+  routeIntroductionReply({leadId:lead.id,providerId:unique,body:content,inboxState:state,receivedAt:at,source}):{managed:false,queueAi:true};
  if(state==="REVIEW"&&introRoute.queueAi)queueInboundTurn({providerId:unique,jid,sessionId:sid});
  return {status:200,body:{accepted:true,processed:true}};
 }
