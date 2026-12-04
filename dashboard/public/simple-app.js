@@ -160,6 +160,7 @@ function confirmInApp({title,description,confirmLabel='Confirmar',fields='',dang
 function nav(viewName){
  if(!workspaceInitialized)return;
  if(view==='training'&&viewName!=='training')interviewStopVoice();
+ if(view==='connections'&&viewName!=='connections'){waModalOpen=false;resetWaPair();if(waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}}
  n('');
  if(platformContext.role==='master'&&!['dashboard','clients','credits','settings'].includes(viewName))viewName='dashboard';
  if(platformContext.role!=='master'&&['dashboard','clients'].includes(viewName))viewName='overview';
@@ -1425,15 +1426,20 @@ async function refreshWa(redraw=true){
     sessionListChanged=beforeAccounts!==waAccounts.map(x=>x.session_id+':'+Boolean(x.connected)).sort().join('|');
     if(!connectionSession&&waAccounts.length)connectionSession=waAccounts[0].session_id;
    }
-   const w=await api("/api/whatsapp/status"+(view==='connections'?waSessionQuery():''));
+   const queriedSession=view==='connections'?connectionSession:'';
+   const w=await api("/api/whatsapp/status"+(queriedSession?'?sessionId='+encodeURIComponent(queriedSession):''));
+   if(queriedSession&&queriedSession!==connectionSession)return;
    const wasConnected=!!wa?.connected;
    const changed=!wa||wa.connected!==w.connected||wa.status!==w.status||wa.ok!==w.ok||wa.transportStale!==w.transportStale;
    const oldQr=qrResult?.qr||null;wa=w;
-   if(w.connected&&waModalOpen&&!waModalCloseTimer){waModalCloseTimer=setTimeout(()=>{waModalOpen=false;waModalCloseTimer=null;resetWaPair();if(view==='connections')render();},2500);}
+   const selectedConnected=w.connected&&queriedSession&&queriedSession===connectionSession;
+   if(selectedConnected&&waModalOpen&&!waModalCloseTimer){waModalCloseTimer=setTimeout(()=>{waModalOpen=false;waModalCloseTimer=null;resetWaPair();if(view==='connections')render();},2500);}
    if(!w.connected&&waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}
-   if(w.connected){qrResult=null;waPairCode='';waPairPhone='';waPairError='';}
+   if(w.connected){qrResult=null;if(selectedConnected){waPairCode='';waPairPhone='';waPairError='';}}
    else if(view==="connections"&&waPairMode==='qr'&&w.hasSession&&["SCAN_QR","CONNECTING","INITIALIZING"].includes(w.status)){
-    qrResult=await api("/api/whatsapp/qr"+waSessionQuery()).catch(e=>({qr:null,message:e.message}));
+    const fetchedQr=await api("/api/whatsapp/qr"+(queriedSession?"?sessionId="+encodeURIComponent(queriedSession):"")).catch(e=>({qr:null,message:e.message}));
+    if(queriedSession!==connectionSession||waPairMode!=='qr')return;
+    qrResult=fetchedQr;
    }else if(view==="connections")qrResult=null;
    if(redraw&&(changed||sessionListChanged||(view==="connections"&&oldQr!==(qrResult?.qr||null))))render();
    if(view==="conversations"&&((w.connected&&!wasConnected)||sessionListChanged))await loadChats();
@@ -1844,8 +1850,13 @@ document.addEventListener("click",async ev=>{
   if(action==='select-wa'){
    resetWaPair();connectionSession=String(el.dataset.session||'');qrResult=null;waModalOpen=true;
    if(waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}
-   await refreshWa();if(!wa?.connected)await post('/api/whatsapp/connect',{sessionId:connectionSession});
-   await refreshWa();render();return;
+   const chosen=connectionSession;render();
+   if(waRefreshing)await waRefreshing;
+   if(chosen!==connectionSession||!waModalOpen)return;
+   await refreshWa();
+   if(chosen!==connectionSession||!waModalOpen)return;
+   if(!(wa?.sessionId===chosen&&wa.connected)&&waPairMode==='qr')await post('/api/whatsapp/connect',{sessionId:chosen});
+   if(chosen===connectionSession){await refreshWa();render();}return;
   }
   if(action==='add-wa'){
    if(busy)return;
