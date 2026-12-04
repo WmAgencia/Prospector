@@ -19,7 +19,7 @@ import {waControlStatus,selectedWaSession,waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {sendVoiceWithRecording} from './waakg-voice-presence.mjs';
 import {portfolioPitchAudioEnabled,wantsPortfolioPitchAudio,readPortfolioPitchAudio,PITCH_AUDIO_ORIGINAL_SHA256} from './portfolio-pitch-audio.mjs';
-import {acceptsProposalAudio,interestedAfterProposal} from './prospector-sales-signals.mjs';
+import {acceptsProposalAudio,acceptsTranscribedProposalAudio,interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {stageSevenEnabled} from './francisca-stage7.mjs';
 import {beginPitchDelivery,acknowledgePitchDelivery,unknownPitchDelivery,cancelPitchDelivery,pitchDeliveryReceipt,receivePitchDeliveryStatus} from './pitch-delivery-verification.mjs';
@@ -84,7 +84,7 @@ export function cancelIntroduction(leadId,reason='CONTACT_DECLINED'){
  run("UPDATE prospecting_introductions SET stage='CANCELLED',reason=?,updated_at=? WHERE lead_id=? AND stage IN ('GREETING_SENT','WAITING','VOICE_WAITING')",String(reason).slice(0,110),now(),leadId);
  return true;
 }
-export function routeIntroductionReply({leadId,providerId,body='',inboxState='REVIEW',receivedAt=new Date()}={}){
+export function routeIntroductionReply({leadId,providerId,body='',inboxState='REVIEW',receivedAt=new Date(),source='TEXT'}={}){
  const item=introductionStatus(leadId);
  // Never pitch an automated responder or an opted-out contact.
  if(inboxState==='AUTO_REPLY'||detectAutomaticReply(body))return {managed:true,queueAi:false,state:'AUTO_REPLY'};
@@ -108,7 +108,7 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
  }
  if(item.stage==='WAITING')return {managed:true,queueAi:false,state:'WAITING'};
  if(item.stage==='VOICE_WAITING')return {managed:true,queueAi:false,state:'VOICE_WAITING'};
- if(item.stage==='SENT'&&(wantsVoice||acceptsProposalAudio(body))){
+ if(item.stage==='SENT'&&(source==='AUDIO'?acceptsTranscribedProposalAudio(body):(wantsVoice||acceptsProposalAudio(body)))){
   run("UPDATE prospecting_introductions SET stage='VOICE_WAITING',due_at=?,updated_at=? WHERE lead_id=? AND stage='SENT'",due,now(),leadId);
   audit('PROSPECT_PITCH_VOICE_REQUESTED',leadId,{dueAt:due,afterTextIntro:true});
   return {managed:true,queueAi:false,state:'VOICE_WAITING'};
