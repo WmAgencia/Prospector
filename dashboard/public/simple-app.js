@@ -77,6 +77,9 @@ function savedProspectSession(){
 let prospectSession=savedProspectSession();
 const root=q("#app");
 let waAccounts=[],connectionSession='',waModalOpen=false,waModalCloseTimer=null;
+let waPairMode='qr',waPairPhone='',waPairCode='',waPairError='',waPairBusy=false,waPairVersion=0;
+function resetWaPair(){waPairVersion++;waPairMode='qr';waPairPhone='';waPairCode='';waPairError='';waPairBusy=false;}
+
 let prospectCalendar=null,scopeInfo=null,scopeMode='all',scopeNicheInput='',scopeCityInput='',calendarDay='',calendarCategory='approached';
 let trainingStep=0,trainingWizardReopen=false,trainingRecorder=null,trainingRecording=false,trainingRecordedText='';
 let trainingReviewSearch='',trainingShowComposer=false,trainingSetupMinimized=true;
@@ -1214,7 +1217,7 @@ function prospecting(){
 function whatsappAccountsPanel(){
  const count=waAccounts.filter(x=>x.connected).length;
  return '<section class="panel wa-directory"><div class="heading"><div><span class="kicker">CANAIS DE ATENDIMENTO</span><h2>Seus WhatsApps</h2><p>Identifique seus números e gerencie cada conexão com segurança.</p></div><span class="tag green">'+count+' conectado'+(count===1?'':'s')+'</span></div>'+
- '<div class="wa-directory-list">'+(waAccounts.length?waAccounts.map(item=>'<button type="button" class="wa-directory-item" data-action="select-wa" data-session="'+esc(item.session_id)+'"><span class="wa-directory-avatar">'+glyph('conversations')+'</span><span class="wa-directory-details"><strong>'+esc(item.label)+'</strong><small>'+(item.numberSuffix?'•••• '+esc(item.numberSuffix)+' · ':'')+(item.connected?'Número conectado':'Aguardando conexão')+'</small></span><span class="wa-directory-status '+(item.connected?'is-online':'')+'"><span class="pulse '+(item.connected?'ok':'')+'"></span> '+(item.connected?'Conectado':'Conectar')+'</span>'+glyph('arrow')+'</button>').join(''):'<div class="empty"><h3>Seu primeiro WhatsApp</h3><p>Dê um nome para identificar o canal e conecte pelo QR Code.</p></div>')+'</div>'+
+ '<div class="wa-directory-list">'+(waAccounts.length?waAccounts.map(item=>'<button type="button" class="wa-directory-item" data-action="select-wa" data-session="'+esc(item.session_id)+'"><span class="wa-directory-avatar">'+glyph('conversations')+'</span><span class="wa-directory-details"><strong>'+esc(item.label)+'</strong><small>'+(item.numberSuffix?'•••• '+esc(item.numberSuffix)+' · ':'')+(item.connected?'Número conectado':'Aguardando conexão')+'</small></span><span class="wa-directory-status '+(item.connected?'is-online':'')+'"><span class="pulse '+(item.connected?'ok':'')+'"></span> '+(item.connected?'Conectado':'Conectar')+'</span>'+glyph('arrow')+'</button>').join(''):'<div class="empty"><h3>Seu primeiro WhatsApp</h3><p>Dê um nome para identificar o canal e conecte por QR Code ou código.</p></div>')+'</div>'+
  '<form class="wa-add-form" id="wa-add-form"><label>Nome do novo WhatsApp<input id="new-wa-label" name="label" maxlength="70" placeholder="Ex.: Comercial 01 ou Atendimento" required></label><button type="submit" data-action="add-wa" class="primary" '+(busy?'disabled':'')+'>+ Conectar mais um WhatsApp</button></form>'+
  '<p class="footnote">Cada número tem sua própria sessão. A cadência de novas abordagens é compartilhada entre os canais.</p></section>';
 }
@@ -1239,7 +1242,17 @@ function pulseView(){
 }
 function connections(){
  const item=waAccounts.find(x=>x.session_id===connectionSession);
- return whatsappAccountsPanel()+(waModalOpen?'<div class="wa-modal-backdrop" role="presentation"><section class="wa-modal" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title"><button type="button" class="wa-modal-close" data-action="close-wa-modal" aria-label="Fechar">'+glyph('close')+'</button><span class="kicker">CONEXÃO WHATSAPP</span><h2 id="wa-modal-title">'+esc(item?.label||'Novo número')+'</h2><p>No celular, abra WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong>. Depois escaneie o código.</p><div class="wa-modal-qr">'+(wa?.connected?'<div class="wa-connected-success"><span>✓</span><h3>Conectado!</h3><p>Seu WhatsApp está pronto. Esta janela fecha automaticamente.</p></div>':qrResult?.qr?'<img class="qr-image" src="'+esc(qrResult.qr)+'" alt="QR Code para conectar este WhatsApp"><small>Escaneie com o seu WhatsApp</small>':'<div class="wa-qr-loading"><span class="wa-qr-skeleton">▦</span><strong>Aguardando QR Code</strong><small>'+esc(qrResult?.message||'Preparando o pareamento')+'</small></div>')+'</div><div class="wa-modal-actions">'+(wa?.connected?'<button type="button" class="secondary" data-action="disconnect">Desconectar número</button>':'<button type="button" class="secondary" data-action="connect">Atualizar QR Code</button>')+'<button type="button" class="primary" data-action="close-wa-modal">Fechar</button></div></section></div>':'');
+ const connected=wa?.sessionId===connectionSession?wa.connected===true:item?.connected===true;
+ const qr=qrResult?.qr;
+ const methods='<div class="wa-pair-methods" role="group" aria-label="Método de conexão"><button type="button" class="'+(waPairMode==='qr'?'active':'')+'" data-action="wa-mode-qr" aria-pressed="'+(waPairMode==='qr')+'">QR Code</button><button type="button" class="'+(waPairMode==='phone'?'active':'')+'" data-action="wa-mode-phone" aria-pressed="'+(waPairMode==='phone')+'">Código de conexão</button></div>';
+ const codeBody='<form id="wa-pair-form" class="wa-pair-form"><label for="wa-pair-phone">Número do WhatsApp</label><input id="wa-pair-phone" name="phoneNumber" type="tel" inputmode="tel" autocomplete="off" maxlength="32" placeholder="+55 (15) 99999-9999" value="'+esc(waPairPhone)+'" required '+(waPairBusy?'disabled':'')+'><small>Inclua o código do país e DDD.</small><button type="submit" class="primary" '+(waPairBusy?'disabled':'')+'>'+(waPairBusy?'Gerando código…':waPairCode?'Gerar novo código':'Gerar código')+'</button></form>'+
+ (waPairCode?'<div class="wa-pair-result" role="status"><small>Código de conexão</small><strong>'+esc(waPairCode)+'</strong><button type="button" class="secondary compact" data-action="copy-wa-pair-code">Copiar código</button><small>Use o código somente no WhatsApp do titular. Não compartilhe com terceiros.</small></div>':'')+
+ (waPairError?'<p class="wa-pair-error" role="alert">'+esc(waPairError)+'</p>':'')+
+ '<p class="wa-pair-help">No celular, abra WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong> → <strong>Conectar com número de telefone</strong> e digite o código.</p>';
+ const qrBody='<p>No celular, abra WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong>. Depois escaneie o código.</p><div class="wa-modal-qr">'+(qr?'<img class="qr-image" src="'+esc(qr)+'" alt="QR Code para conectar este WhatsApp"><small>Escaneie com o seu WhatsApp</small>':'<div class="wa-qr-loading"><span class="wa-qr-skeleton">▦</span><strong>Aguardando QR Code</strong><small>'+esc(qrResult?.message||'Preparando o pareamento')+'</small></div>')+'</div>';
+ return whatsappAccountsPanel()+(waModalOpen?'<div class="wa-modal-backdrop" role="presentation"><section class="wa-modal" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title"><button type="button" class="wa-modal-close" data-action="close-wa-modal" aria-label="Fechar">'+glyph('close')+'</button><span class="kicker">CONEXÃO WHATSAPP</span><h2 id="wa-modal-title">'+esc(item?.label||'Novo número')+'</h2>'+
+ (connected?'<div class="wa-connected-success"><span>✓</span><h3>Conectado!</h3><p>Seu WhatsApp está pronto.</p></div>':methods+(waPairMode==='phone'?codeBody:qrBody))+
+ '<div class="wa-modal-actions">'+(connected?'<button type="button" class="secondary" data-action="disconnect">Desconectar número</button>':waPairMode==='qr'?'<button type="button" class="secondary" data-action="connect">Atualizar QR Code</button>':'')+'<button type="button" class="primary" data-action="close-wa-modal">Fechar</button></div></section></div>':'');
 }
 async function loadApprovals({listOnly=false}={}){
  if(!workspaceInitialized||platformContext.role==='master')return;
@@ -1416,10 +1429,10 @@ async function refreshWa(redraw=true){
    const wasConnected=!!wa?.connected;
    const changed=!wa||wa.connected!==w.connected||wa.status!==w.status||wa.ok!==w.ok||wa.transportStale!==w.transportStale;
    const oldQr=qrResult?.qr||null;wa=w;
-   if(w.connected&&waModalOpen&&!waModalCloseTimer){waModalCloseTimer=setTimeout(()=>{waModalOpen=false;waModalCloseTimer=null;if(view==='connections')render();},2500);}
+   if(w.connected&&waModalOpen&&!waModalCloseTimer){waModalCloseTimer=setTimeout(()=>{waModalOpen=false;waModalCloseTimer=null;resetWaPair();if(view==='connections')render();},2500);}
    if(!w.connected&&waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}
-   if(w.connected)qrResult=null;
-   else if(view==="connections"&&w.hasSession&&["SCAN_QR","CONNECTING","INITIALIZING"].includes(w.status)){
+   if(w.connected){qrResult=null;waPairCode='';waPairPhone='';waPairError='';}
+   else if(view==="connections"&&waPairMode==='qr'&&w.hasSession&&["SCAN_QR","CONNECTING","INITIALIZING"].includes(w.status)){
     qrResult=await api("/api/whatsapp/qr"+waSessionQuery()).catch(e=>({qr:null,message:e.message}));
    }else if(view==="connections")qrResult=null;
    if(redraw&&(changed||sessionListChanged||(view==="connections"&&oldQr!==(qrResult?.qr||null))))render();
@@ -1822,9 +1835,14 @@ document.addEventListener("click",async ev=>{
   if(action==="maps-poll"){await updateMapsJob();return;}
   if(action==="import-csv"){await importMapsCSV();return;}
   if(action==="reconnect-qr"||action==="connect"){await openWhatsappQr();return;}
-  if(action==='close-wa-modal'){waModalOpen=false;if(waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}render();return;}
+  if(action==='wa-mode-qr'||action==='wa-mode-phone'){
+   resetWaPair();waPairMode=action==='wa-mode-phone'?'phone':'qr';render();
+   if(waPairMode==='qr')void refreshWa();return;
+  }
+  if(action==='copy-wa-pair-code'){if(waPairMode==='phone'&&waPairCode){try{await navigator.clipboard.writeText(waPairCode);n('Código copiado.');}catch{n('Selecione e copie o código exibido.');}}return;}
+  if(action==='close-wa-modal'){waModalOpen=false;resetWaPair();if(waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}render();return;}
   if(action==='select-wa'){
-   connectionSession=String(el.dataset.session||'');qrResult=null;waModalOpen=true;
+   resetWaPair();connectionSession=String(el.dataset.session||'');qrResult=null;waModalOpen=true;
    if(waModalCloseTimer){clearTimeout(waModalCloseTimer);waModalCloseTimer=null;}
    await refreshWa();if(!wa?.connected)await post('/api/whatsapp/connect',{sessionId:connectionSession});
    await refreshWa();render();return;
@@ -1834,19 +1852,19 @@ document.addEventListener("click",async ev=>{
    const name=q('#new-wa-label')?.value?.trim();
    const label=name||'WhatsApp '+(waAccounts.length+1);
    busy=true;render();
-   try{const created=await post('/api/whatsapp/sessions',{name:label});connectionSession=created.sessionId;qrResult=null;waModalOpen=true;await refreshWa();n('WhatsApp adicionado. Escaneie o QR Code deste número.');}
+   try{const created=await post('/api/whatsapp/sessions',{name:label});resetWaPair();connectionSession=created.sessionId;qrResult=null;waModalOpen=true;await refreshWa();n('WhatsApp adicionado. Escolha QR Code ou código de conexão.');}
    finally{busy=false;render();}
    return;
   }
   if(action==="disconnect"){
-   if(!confirm("Desconectar este WhatsApp? Será necessário escanear um novo QR Code. Os outros números continuarão conectados."))return;
+   if(!confirm("Desconectar este WhatsApp? Será necessário realizar um novo pareamento. Os outros números continuarão conectados."))return;
    busy=true;render();
    try{
     const out=await post("/api/whatsapp/disconnect",{sessionId:connectionSession||undefined});
     if(out.verified!==true||out.connected!==false)throw Error("O gateway não confirmou o encerramento da sessão.");
     qrResult=null;wa={ok:true,connected:false,status:"LOGGED_OUT",hasSession:true};
     await refreshWa();
-    n("Este WhatsApp foi desconectado. Para reconectar, abra o QR Code.");
+    n("Este WhatsApp foi desconectado. Para reconectar, escolha um método de conexão.");
    }finally{busy=false;render();}
    return;
   }
@@ -1860,6 +1878,21 @@ document.addEventListener("submit",async ev=>{
  ev.preventDefault();
  if(await platformSubmit(ev))return;
 
+ if(ev.target.id==='wa-pair-form'){
+  if(waPairBusy||waPairMode!=='phone'||!connectionSession)return;
+  const id=connectionSession,version=++waPairVersion;
+  waPairPhone=String(new FormData(ev.target).get('phoneNumber')||'');
+  waPairCode='';waPairError='';waPairBusy=true;render();
+  try{
+   const out=await post('/api/whatsapp/pair',{sessionId:id,phoneNumber:waPairPhone});
+   if(version!==waPairVersion||id!==connectionSession||!waModalOpen||waPairMode!=='phone')return;
+   if(out.connected){await refreshWa();}
+   else if(out.sessionId===id&&/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(out.pairingCode||'')){waPairCode=out.pairingCode;}
+   else throw Error('Código de conexão indisponível.');
+  }catch(e){if(version===waPairVersion)waPairError=e.message;}
+  finally{if(version===waPairVersion){waPairBusy=false;if(view==='connections')render();}}
+  return;
+ }
  if(ev.target.id==='activate-account'){
   const input=Object.fromEntries(new FormData(ev.target));
   if(input.password!==input.confirmPassword){n('As senhas não são iguais.');return;}
@@ -2049,3 +2082,5 @@ if(workspaceInitialized&&platformContext.role!=='master'&&view!=='credits'&&!cre
 
 // Close the niche dialog on Escape without changing its priority.
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&view==='approvals'&&approvalNicheKey){approvalNicheKey='';approvalNicheOffset=0;approvalNicheSequence++;approvalNicheLoading=false;render();}});
+
+document.addEventListener('input',ev=>{if(ev.target?.id==='wa-pair-phone'){waPairPhone=ev.target.value;if(waPairCode){waPairCode='';const result=q('.wa-pair-result');if(result)result.remove();}}});
