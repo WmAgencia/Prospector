@@ -414,3 +414,14 @@ h1,h2,h3,h4{font-family:'Plus Jakarta Sans','DM Sans',sans-serif;letter-spacing:
 @media(max-width:650px){.conversations-shell .chats.conv-grid{grid-template-columns:1fr;gap:10px}.conversations-shell .conv-col-list{height:32dvh}.conversations-shell .conv-col-chat{height:60dvh}.conversations-shell .conv-col-details{height:auto}}
 
 .kanban-metric:has(.kanban-add-leads){position:relative}.kanban-metric .kanban-add-leads{position:absolute;top:12px;right:12px;min-height:22px;padding:2px 7px;font-size:10px;margin:0;color:#6743a5;border-color:#ded3fa;background:#fff;line-height:1.3}
+
+.wa-pair-methods{display:flex;gap:4px;background:#f2eff7;border-radius:10px;padding:4px;margin:14px 0}
+.wa-pair-methods button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:10px 8px;border-radius:7px;cursor:pointer}
+.wa-pair-methods button.active{background:#fff;color:var(--accent,#6743a5);box-shadow:0 1px 4px #00000012}
+.wa-pair-form{display:grid;gap:9px;text-align:left;margin:12px 0}
+.wa-pair-form input{width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--border,#ddd);border-radius:8px;font:inherit}
+.wa-pair-form small,.wa-pair-result small{font-size:12px;color:var(--muted)}
+.wa-pair-result{display:grid;justify-items:center;gap:10px;border:1px solid var(--border,#ddd);border-radius:10px;padding:16px;margin:12px 0}
+.wa-pair-result strong{font-size:26px;letter-spacing:3px;font-variant-numeric:tabular-nums;user-select:all}
+.wa-pair-help{font-size:12px;line-height:1.55}.wa-pair-error{font-size:13px;color:#a33131}
+.wa-modal{max-height:92dvh;overflow-y:auto}
