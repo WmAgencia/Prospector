@@ -16,12 +16,20 @@ export function queueInboundAudio({providerId,sessionId,jid,fileUrl}={}){
   providerId,sessionId,jid,fileUrl,'PENDING',now(),now());
  return {queued:true};
 }
+// WA-AKG may save original Ogg/Opus bytes with a .mp3 suffix. Use the
+// container signature rather than the gateway's extension when recognizable.
+export function audioContainerFilename(buffer,filename){
+ const prefix=buffer.subarray(0,4).toString('ascii');
+ const detected=prefix==='OggS'?'ogg':prefix==='RIFF'&&buffer.subarray(8,12).toString('ascii')==='WAVE'?'wav':buffer.subarray(4,8).toString('ascii')==='ftyp'?'m4a':buffer.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]))?'webm':null;
+ return detected?filename.replace(/\.[a-z0-9]+$/i,'.'+detected):filename;
+}
 export async function transcribeAudio({buffer,filename,fetchFn=fetch,phoneMode=false}={}){
  if(!Buffer.isBuffer(buffer)||buffer.length<100||buffer.length>MAX_MEDIA_BYTES)throw Error('INVALID_AUDIO');
  const key=process.env.GROQ_API_KEY;
  if(!key)throw Error('GROQ_NOT_CONFIGURED');
  const allowed=/\.(mp3|m4a|mp4|ogg|opus|wav|webm)$/i;
  if(!allowed.test(filename||''))throw Error('AUDIO_EXTENSION');
+ filename=audioContainerFilename(buffer,filename);
  const form=new FormData();
  const ext=String(filename).split('.').at(-1).toLowerCase();
  const mime=({mp3:'audio/mpeg',m4a:'audio/mp4',mp4:'audio/mp4',ogg:'audio/ogg',

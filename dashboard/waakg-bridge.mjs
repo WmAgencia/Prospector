@@ -10,6 +10,7 @@ import {declinesProposalAudio} from './prospector-sales-signals.mjs';
 import {classifyInboundAutomation} from './inbound-automation.mjs';
 import {recordSalesOutcome} from "./sales-outcomes.mjs";
 import {routeIntroductionReply} from "./prospecting-introduction.mjs";
+import {acceptsTranscribedProposalAudio} from "./prospector-sales-signals.mjs";
 import {queueProspectorFarewell} from './prospector-farewell.mjs';
 import {queueInboundBrief} from "./personal-concierge.mjs";
 import {queueInboundAudio} from "./waakg-audio-inbound.mjs";
@@ -188,14 +189,17 @@ export function recordInboundTranscript({sessionId:sid,jid,unique,content:text,s
  }
  // A human-owned conversation must never enqueue an introduction or an AI turn.
  if(one('SELECT manual_takeover FROM threads WHERE id=?',thread.id)?.manual_takeover===1&&state==='REVIEW')state='HUMAN';
+ // When the preceding question asks permission for the proposal, voice
+ // must carry an affirmative answer, not merely be an audio attachment.
+ if(source==='AUDIO'&&state==='REVIEW'&&identity.role==='PROSPECT_APPROACHED'&&franciscaIntroductionStatus(lead.id)?.stage==='SENT'&&!acceptsTranscribedProposalAudio(content))state='AUDIO_REVIEW';
  const at=now();
  run("INSERT INTO waakg_inbox(id,session_id,jid,provider_id,lead_id,body,state,received_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",id(),sid,jid,unique,lead.id,content,state,at,at);
  audit("WAAKG_INBOUND",lead.id,{event:"message.received",state,session:sid,source,role:identity.role});
  // The owner has already been routed above, including the sandbox exception.
  if(firstInbound&&state==='REVIEW'&&configuredClosing()?.mode!=='complete')queueInboundBrief({leadId:lead.id,phone:lead.phone,body:content,source:source==="AUDIO"?"WHATSAPP_AUDIO":"WHATSAPP_INBOUND"});
- const introRoute=state==='HUMAN'?{managed:true,queueAi:false,state:'HUMAN'}:
+ const introRoute=['HUMAN','AUDIO_REVIEW'].includes(state)?{managed:true,queueAi:false,state:'HUMAN'}:
   identity.role==='PROSPECT_APPROACHED'?
-  routeIntroductionReply({leadId:lead.id,providerId:unique,body:content,inboxState:state,receivedAt:at}):{managed:false,queueAi:true};
+  routeIntroductionReply({leadId:lead.id,providerId:unique,body:content,inboxState:state,receivedAt:at,source}):{managed:false,queueAi:true};
  if(state==="REVIEW"&&introRoute.queueAi)queueInboundTurn({providerId:unique,jid,sessionId:sid});
  return {status:200,body:{accepted:true,processed:true}};
 }
