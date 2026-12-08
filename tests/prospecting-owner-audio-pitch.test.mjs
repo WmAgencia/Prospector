@@ -315,3 +315,9 @@ test('manual-only video mode blocks automatic transport even with pending previe
   assert.equal(result.state,'DISABLED');assert.equal(sends,0);
  }finally{process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED=old;}
 });
+
+
+test('natural permission replies with typing errors and transcribed speech',()=>{
+ for(const text of ['Claro por me enviar sim','Claro, pode me enviar sim','Claro, pode enviar sim','Sim, pode me mandar o áudio','Claro pode me enviar a proposta por favor'])assert.equal(acceptsProposalAudio(text),true,text);
+ for(const text of ['Claro por me enviar sim, mas agora não','Claro por me enviar sim?','Não pode me enviar','Claro, não quero receber','Claro por me enviar o boleto','Bom dia, tudo certo?'])assert.equal(acceptsProposalAudio(text),false,text);
+});
