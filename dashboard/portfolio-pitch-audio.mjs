@@ -8,9 +8,11 @@ import {declinesProposalAudio} from './prospector-sales-signals.mjs';
 // The active recording is selected by its configured digest, never by fallback on invalid bytes.
 const LEGACY_PITCH_SHA='521cb9a803ef65daf0aa2ff2e918c9a859876577fb56bb9362140bf0a182c019';
 const CURRENT_PITCH_SHA='627ebb7c98aea8f5aa3efb59ef6df2eb9e80a8481fd48644f139d3d740c24dc4';
+const DECEMBER_PITCH_SHA='7944026c5ac4c462950ce84b38e7e7458e21fd8bbc8629712d47b326aa43f375';
 export const PITCH_AUDIO_ORIGINAL_SHA256=process.env.PROSPECTOR_PITCH_AUDIO_SOURCE_SHA256||LEGACY_PITCH_SHA;
-export const PITCH_AUDIO_SECONDS=PITCH_AUDIO_ORIGINAL_SHA256===CURRENT_PITCH_SHA?85.5265:102.3665;
-export const PITCH_AUDIO_OFFER_BRL=550;
+export const PITCH_AUDIO_SECONDS=PITCH_AUDIO_ORIGINAL_SHA256===DECEMBER_PITCH_SHA?165.3665:PITCH_AUDIO_ORIGINAL_SHA256===CURRENT_PITCH_SHA?85.5265:102.3665;
+export const PITCH_AUDIO_OFFER_BRL=PITCH_AUDIO_ORIGINAL_SHA256===DECEMBER_PITCH_SHA?470:550;
+export function automaticPitchVideoEnabled(){return process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED!=='false';}
 const hash=buffer=>crypto.createHash('sha256').update(buffer).digest('hex');
 const normalized=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 
@@ -38,7 +40,7 @@ export function readPortfolioPitchAudio(){
  if(values.some(x=>!x||!/^[A-Za-z0-9+/=]+$/.test(x)))throw Error('PITCH_AUDIO_PART_MISSING');
  const encoded=values.join('');
  const original=Buffer.from(encoded,'base64');
- if(![LEGACY_PITCH_SHA,CURRENT_PITCH_SHA].includes(PITCH_AUDIO_ORIGINAL_SHA256)||
+ if(![LEGACY_PITCH_SHA,CURRENT_PITCH_SHA,DECEMBER_PITCH_SHA].includes(PITCH_AUDIO_ORIGINAL_SHA256)||
   original.length<100000||original.length>2*1024*1024||
   hash(original)!==PITCH_AUDIO_ORIGINAL_SHA256||
   process.env.PROSPECTOR_PITCH_AUDIO_SOURCE_SHA256!==PITCH_AUDIO_ORIGINAL_SHA256)

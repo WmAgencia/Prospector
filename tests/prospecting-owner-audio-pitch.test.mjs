@@ -6,6 +6,9 @@ import path from 'node:path';
 process.env.PROSPECTOR_DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'prospector-owner-audio-'));
 process.env.WA_AKG_SESSION_ID='consecom-principal';
 process.env.PROSPECTOR_PITCH_AUDIO_ENABLED='true';
+process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED='true';
+delete process.env.PROSPECTOR_PITCH_AUDIO_PARTS;
+delete process.env.PROSPECTOR_PITCH_AUDIO_SOURCE_SHA256;
 process.env.PROSPECTOR_TEST_CONTACT_PHONE='5515981817336';
 process.env.PROSPECTOR_REQUIRE_DOCUMENTED_OPTIN='true';
 const db=await import('../dashboard/db.mjs');
@@ -300,4 +303,15 @@ test('stage seven flag keeps early interest in IA route until video resolves',()
   if(previous===undefined)delete process.env.PROSPECTOR_STAGE7_ENABLED;else process.env.PROSPECTOR_STAGE7_ENABLED=previous;
   db.run("UPDATE prospecting_introductions SET followup_status='CANCELLED' WHERE lead_id=?",lead.id);
  }
+});
+
+
+test('manual-only video mode blocks automatic transport even with pending previews',async()=>{
+ const old=process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED;
+ process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED='false';
+ try{
+  let sends=0;
+  const result=await tickPitchFollowup({sendVideo:async()=>{sends++;throw Error('UNEXPECTED_VIDEO');}});
+  assert.equal(result.state,'DISABLED');assert.equal(sends,0);
+ }finally{process.env.PROSPECTOR_AUTO_PITCH_VIDEO_ENABLED=old;}
 });

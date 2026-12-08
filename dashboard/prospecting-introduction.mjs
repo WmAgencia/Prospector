@@ -18,7 +18,7 @@ import {tenantApproachGreeting} from './tenant-approach.mjs';
 import {waControlStatus,selectedWaSession,waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {sendVoiceWithRecording} from './waakg-voice-presence.mjs';
-import {portfolioPitchAudioEnabled,wantsPortfolioPitchAudio,readPortfolioPitchAudio,PITCH_AUDIO_ORIGINAL_SHA256} from './portfolio-pitch-audio.mjs';
+import {portfolioPitchAudioEnabled,wantsPortfolioPitchAudio,readPortfolioPitchAudio,PITCH_AUDIO_ORIGINAL_SHA256,PITCH_AUDIO_OFFER_BRL,automaticPitchVideoEnabled} from './portfolio-pitch-audio.mjs';
 import {acceptsProposalAudio,interestedAfterProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {stageSevenEnabled} from './francisca-stage7.mjs';
@@ -118,7 +118,7 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
   // A normal inbound reply must not cancel the demo scheduled ten seconds
   // after the audio. Confirmed interest, refusal or human takeover still stop
   // media through the existing eligibility checks in tickPitchFollowup.
-  if(item.followup_status==='WAITING'){
+  if(automaticPitchVideoEnabled()&&item.followup_status==='WAITING'){
    // Defer generic AI until the 10-second approved video is resolved.
    // Confirmed interest transfers immediately to the operator, without the video.
    if(!stageSevenEnabled()&&item.reason==='PITCH_AUDIO_550'&&interestedAfterProposal(body)){
@@ -182,7 +182,7 @@ export async function tickIntroductions(deps={}){
    try{
     voice=await loadAudio();
     if(!Buffer.isBuffer(voice?.bytes)||voice.bytes.length<200000)throw Error('AUDIO_NOT_READY');
-    if(!Buffer.isBuffer(readPitchVideo().bytes))throw Error('VIDEO_NOT_READY');
+    if(automaticPitchVideoEnabled()&&!Buffer.isBuffer(readPitchVideo().bytes))throw Error('VIDEO_NOT_READY');
    }catch(e){return {state:'VOICE_ASSET_UNAVAILABLE',reason:String(e?.message||e).slice(0,85)};}
   }
   const wa=await status(item.session_id);
@@ -268,16 +268,17 @@ export async function tickIntroductions(deps={}){
    }
    const nextStage=voiceRequested?'VOICE_SENT':'SENT';
    const acceptedAt=now();
-   const followupDue=voiceRequested?new Date(Date.now()+PITCH_PREVIEW_DELAY_MS).toISOString():null;
+   const scheduleVideo=voiceRequested&&automaticPitchVideoEnabled();
+   const followupDue=scheduleVideo?new Date(Date.now()+PITCH_PREVIEW_DELAY_MS).toISOString():null;
    run("UPDATE prospecting_introductions SET stage=?,reason=?,sent_at=?,followup_due_at=?,followup_status=?,updated_at=? WHERE lead_id=? AND stage='SENDING'",
-    nextStage,voiceRequested?'PITCH_AUDIO_550':null,acceptedAt,followupDue,voiceRequested?'WAITING':null,acceptedAt,item.lead_id);
+    nextStage,voiceRequested?'PITCH_AUDIO_550':null,acceptedAt,followupDue,scheduleVideo?'WAITING':null,acceptedAt,item.lead_id);
    const thread=one('SELECT id FROM threads WHERE lead_id=?',item.lead_id);
    if(thread)addMessage({threadId:thread.id,
     providerId:(voiceRequested?'intro-voice:':'intro:')+item.greeting_id,direction:'out',
-    body:voiceRequested?'[Áudio original do Wesley: proposta de portfólio R$ 550]':introText,
+    body:voiceRequested?`[Áudio original do Wesley: proposta de portfólio R$ ${PITCH_AUDIO_OFFER_BRL}]`:introText,
     status:'sent'});
    audit(voiceRequested?'PROSPECT_PITCH_AUDIO_SENT':'PROSPECT_INTRO_SENT',item.lead_id,
-    voiceRequested?{voice:true,sourceSha256:PITCH_AUDIO_ORIGINAL_SHA256,offerBRL:550,delaySeconds:30,
+    voiceRequested?{voice:true,sourceSha256:PITCH_AUDIO_ORIGINAL_SHA256,offerBRL:PITCH_AUDIO_OFFER_BRL,delaySeconds:30,
      gatewayAccepted:true,verifiedOnPhone:false}:{delaySeconds:30,variant:intro.variant,sessionId:item.session_id});
    return {state:nextStage,leadId:item.lead_id,verifiedOnPhone:false};
   }catch(error){
@@ -307,6 +308,7 @@ let pitchFollowupBusy=false;
 // one actual network attempt for each recipient and video.
 const pitchFollowupCheckAfter=new Map();
 export async function tickPitchFollowup(deps={}){
+ if(!automaticPitchVideoEnabled())return {state:'DISABLED'};
  if(ownerProspectionPaused()||getSetting('paused',true))return {state:'PAUSED'};
  if(pitchFollowupBusy)return {state:'BUSY'};
  const {currentTime=()=>Date.now(),status=waControlStatus,sendVideo=sendOfferVideoMedia,loadVideo=readPitchVideo}=deps;
