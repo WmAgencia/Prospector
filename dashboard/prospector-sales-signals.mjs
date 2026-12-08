@@ -17,9 +17,15 @@ export function declinesProposalAudio(text=''){
  return false;
 }
 
+export function requestsWrittenProposal(text=''){
+ const s=norm(text);
+ if(!s||s.length>500||/\b(?:sem interesse|nao (?:tenho|temos) interesse|nao (?:quero|queremos) (?:receber|a proposta|o site|nada)|nao (?:me |nos )?(?:contate|envie mais|mande mais)|pare de|nao precisa|deixa pra la|prefiro nao|mais tarde|ouco depois|ouvir depois|nao quero falar)\b/.test(s))return false;
+ if(salesEnding(s)==='OPT_OUT'||salesEnding(s)==='HUMAN_REVIEW')return false;
+ return /\b(?:nao (?:consigo|posso|podemos|conseguimos|da para|da pra|tenho como|tem como) (?:agora |no momento )?(?:ouvir|escutar|reproduzir) (?:o |um |esse |seu )?(?:audio|audios)|(?:estou|to) sem (?:som|audio)|(?:pode|poderia|consegue|prefiro|prefira) (?:me )?(?:enviar|mandar|passar|receber|ser|explicar|falar) (?:a proposta |por favor )?(?:por escrito|por texto|em texto|digitado|digitada)|(?:manda|mande|envia|envie|me manda|me envia) (?:a proposta |por favor )?(?:por escrito|por texto|em texto|digitado|digitada)|(?:prefiro|so consigo receber) (?:por escrito|por texto|em texto|mensagem de texto)|(?:por escrito|por texto|em texto) (?:por favor|pfv|pf))\b/.test(s)||/^(?:por escrito|por texto|em texto|texto|pode ser por mensagem)[.!? ]*$/.test(s);
+}
 export function acceptsProposalAudio(text=''){
  const original=norm(text);
- if(!original||original.length>280||negative(original))return false;
+ if(!original||original.length>280||negative(original)||requestsWrittenProposal(original))return false;
  // A polite greeting before an explicit yes must not hide authorization.
  const s=original.replace(/^\*{0,2}[a-z][a-z .'-]{0,40} \([a-z e]{3,70}\):\*{0,2}\s*/, '').replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]+(?=(?:sim|pode|manda|envia|envie|claro)\b)/,'');
  if(/^(?:sim|claro|pode|pode sim|com certeza|beleza|blz|ok|okay|ta bom|tudo bem|manda|envia|envie|pode mandar|pode enviar|pode falar|pode explicar|fala|manda ai|envia ai|pode sim mandar|pode ser|claro que pode|manda sim|envia sim)[.!? ]*$/.test(s))return true;

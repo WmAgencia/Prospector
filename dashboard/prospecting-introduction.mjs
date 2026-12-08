@@ -19,13 +19,15 @@ import {waControlStatus,selectedWaSession,waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {sendVoiceWithRecording} from './waakg-voice-presence.mjs';
 import {portfolioPitchAudioEnabled,wantsPortfolioPitchAudio,readPortfolioPitchAudio,PITCH_AUDIO_ORIGINAL_SHA256,PITCH_AUDIO_OFFER_BRL,automaticPitchVideoEnabled} from './portfolio-pitch-audio.mjs';
-import {acceptsProposalAudio,interestedAfterProposal} from './prospector-sales-signals.mjs';
+import {acceptsProposalAudio,interestedAfterProposal,requestsWrittenProposal} from './prospector-sales-signals.mjs';
 import {recordSalesOutcome} from './sales-outcomes.mjs';
 import {stageSevenEnabled} from './francisca-stage7.mjs';
 import {beginPitchDelivery,acknowledgePitchDelivery,unknownPitchDelivery,cancelPitchDelivery,pitchDeliveryReceipt,receivePitchDeliveryStatus} from './pitch-delivery-verification.mjs';
 import {reserveTextReceipt,acceptTextReceipt,unknownTextReceipt,extractTextMessageId,receiveTextReceiptStatus} from './prospecting-text-receipts.mjs';
 import {preflightNewStep} from './prospecting-chat-history.mjs';
 import {queueNotice} from './notifications.mjs';
+import {WRITTEN_PROPOSAL,writtenReceiptId,writtenProposalEnabled} from './written-proposal.mjs';
+import {textReceipt} from './prospecting-text-receipts.mjs';
 import {WESLEY_INTRO,WESLEY_INTRO_B,initIntroAB,reserveIntroAB} from './prospecting-intro-ab.mjs';
 export {WESLEY_INTRO,WESLEY_INTRO_B};
 initIntroAB(db);
@@ -80,8 +82,8 @@ export function registerGreeting({leadId,greetingId,sessionId}={}){
 }
 export function cancelIntroduction(leadId,reason='CONTACT_DECLINED'){
  const row=introductionStatus(leadId);
- if(!row||!['GREETING_SENT','WAITING','VOICE_WAITING'].includes(row.stage))return false;
- run("UPDATE prospecting_introductions SET stage='CANCELLED',reason=?,updated_at=? WHERE lead_id=? AND stage IN ('GREETING_SENT','WAITING','VOICE_WAITING')",String(reason).slice(0,110),now(),leadId);
+ if(!row||!['GREETING_SENT','WAITING','VOICE_WAITING','WRITTEN_WAITING'].includes(row.stage))return false;
+ run("UPDATE prospecting_introductions SET stage='CANCELLED',reason=?,updated_at=? WHERE lead_id=? AND stage IN ('GREETING_SENT','WAITING','VOICE_WAITING','WRITTEN_WAITING')",String(reason).slice(0,110),now(),leadId);
  return true;
 }
 export function routeIntroductionReply({leadId,providerId,body='',inboxState='REVIEW',receivedAt=new Date()}={}){
@@ -106,6 +108,14 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
   audit('PROSPECT_GREETING_ANSWERED',leadId,{dueAt:due,next,voiceRequested:next==='VOICE_WAITING'});
   return {managed:true,queueAi:false,state:next};
  }
+ if(writtenProposalEnabled()&&requestsWrittenProposal(body)&&textReceipt(leadId,writtenReceiptId(item.greeting_id),'INTRO'))return {managed:true,queueAi:false,state:'WRITTEN_ALREADY_ATTEMPTED'};
+ if(writtenProposalEnabled()&&['SENT','VOICE_WAITING','VOICE_SENT'].includes(item.stage)&&requestsWrittenProposal(body)){
+  if(textReceipt(leadId,writtenReceiptId(item.greeting_id),'INTRO'))return {managed:true,queueAi:false,state:'WRITTEN_ALREADY_ATTEMPTED'};
+  run("UPDATE prospecting_introductions SET stage='WRITTEN_WAITING',due_at=?,followup_status=NULL,followup_due_at=NULL,updated_at=? WHERE lead_id=? AND stage IN ('SENT','VOICE_WAITING','VOICE_SENT')",due,now(),leadId);
+  audit('PROSPECT_WRITTEN_PROPOSAL_REQUESTED',leadId,{providerId:sourceId,dueAt:due});
+  return {managed:true,queueAi:false,state:'WRITTEN_WAITING'};
+ }
+ if(item.stage==='WRITTEN_WAITING')return {managed:true,queueAi:false,state:'WRITTEN_WAITING'};
  if(item.stage==='WAITING')return {managed:true,queueAi:false,state:'WAITING'};
  if(item.stage==='VOICE_WAITING')return {managed:true,queueAi:false,state:'VOICE_WAITING'};
  if(item.stage==='SENT'&&(wantsVoice||acceptsProposalAudio(body))){
@@ -151,9 +161,10 @@ export async function tickIntroductions(deps={}){
  busy=true;
  try{
   const at=currentTime();
-  const item=one("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING') AND p.due_at<=?"+(deps.targetLeadId?" AND p.lead_id=? AND p.stage='VOICE_WAITING'":"")+" ORDER BY p.due_at LIMIT 1",new Date(at).toISOString(),...(deps.targetLeadId?[deps.targetLeadId]:[]));
+  const item=one("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING','WRITTEN_WAITING') AND p.due_at<=?"+(deps.targetLeadId?" AND p.lead_id=? AND p.stage='VOICE_WAITING'":"")+" ORDER BY p.due_at LIMIT 1",new Date(at).toISOString(),...(deps.targetLeadId?[deps.targetLeadId]:[]));
   if(!item)return {state:'IDLE'};
-  const voiceRequested=item.stage==='VOICE_WAITING';
+  const voiceRequested=item.stage==='VOICE_WAITING',writtenRequested=item.stage==='WRITTEN_WAITING';
+  const receiptId=writtenRequested?writtenReceiptId(item.greeting_id):item.greeting_id;
   const eligible=()=>{
    const current=introductionStatus(item.lead_id);
    const lead=one('SELECT stage,contact_permission,phone FROM leads WHERE id=?',item.lead_id);
@@ -163,12 +174,12 @@ export async function tickIntroductions(deps={}){
    const blocked=one('SELECT phone FROM suppressions WHERE phone=?',item.phone);
    // An existing first text introduction is allowed when the customer only
    // then requests the full pitch as a voice note. Other outbound texts block.
-   const extra=one("SELECT 1 FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='out' AND m.provider_id<>? AND m.provider_id<>? AND m.rowid>COALESCE((SELECT rowid FROM messages WHERE provider_id=?),0) AND m.at>=? LIMIT 1",
-    item.lead_id,'prospect-queue:'+item.greeting_id,'intro:'+item.greeting_id,
+   const extra=one("SELECT 1 FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.direction='out' AND m.provider_id<>? AND m.provider_id<>? AND m.provider_id<>? AND m.rowid>COALESCE((SELECT rowid FROM messages WHERE provider_id=?),0) AND m.at>=? LIMIT 1",
+    item.lead_id,'prospect-queue:'+item.greeting_id,'intro:'+item.greeting_id,writtenRequested?'intro-voice:'+item.greeting_id:'',
     'prospect-queue:'+item.greeting_id,item.created_at);
    if(!conversationAuthorized(item.lead_id)||blocked||takeover?.manual_takeover===1||
     ['NO_INTEREST','INTERESTED','CLOSED_WON'].includes(lead.stage)||extra||
-    identified.role!=='PROSPECT_APPROACHED'||(voiceRequested&&!portfolioPitchAudioEnabled())||
+    identified.role!=='PROSPECT_APPROACHED'||(voiceRequested&&!portfolioPitchAudioEnabled())||(writtenRequested&&(!writtenProposalEnabled()||!!textReceipt(item.lead_id,receiptId,'INTRO')))||
     (deps.session?session()!==item.session_id:!isManagedSession(item.session_id)||leadSession(item.lead_id)!==item.session_id)){
     return false;
    }
@@ -190,8 +201,8 @@ export async function tickIntroductions(deps={}){
   if(!eligible()){cancelIntroduction(item.lead_id,'ELIGIBILITY_CHANGED');return {state:'CANCELLED'};}
   // This is a brand-new stage (no previous network attempt). Read actual
   // WhatsApp history before issuing its one permitted transport request.
-  let intro=voiceRequested?null:reserveIntroAB(db,{greetingId:item.greeting_id,sessionId:item.session_id,enabled:(!process.env.PROSPECTOR_TENANT_ID||process.env.PROSPECTOR_TENANT_INTERNAL==='true')&&process.env.PROSPECTOR_INTRO_AB_ENABLED!=='false'});
-  let introText=intro?.message||WESLEY_INTRO;
+  let intro=voiceRequested||writtenRequested?null:reserveIntroAB(db,{greetingId:item.greeting_id,sessionId:item.session_id,enabled:(!process.env.PROSPECTOR_TENANT_ID||process.env.PROSPECTOR_TENANT_INTERNAL==='true')&&process.env.PROSPECTOR_INTRO_AB_ENABLED!=='false'});
+  let introText=writtenRequested?WRITTEN_PROPOSAL:intro?.message||WESLEY_INTRO;
   const fetchHistory=deps.fetchHistory||(!deps.status&&!deps.send&&!deps.sendAudio?waRequest:null);
   if(fetchHistory){
    // Both copy variants are checked against the same history snapshot so a
@@ -200,7 +211,7 @@ export async function tickIntroductions(deps={}){
    const fetchOnce=(...args)=>historyPromise??=(Promise.resolve().then(()=>fetchHistory(...args)));
    const args={sessionId:item.session_id,jid:item.phone+'@s.whatsapp.net',kind:voiceRequested?'AUDIO':'TEXT',at:new Date(at),fetchChat:fetchOnce};
    let proof=await preflightNewStep({...args,text:voiceRequested?'':introText});
-   if(!voiceRequested&&(proof.state==='CLEAR'||proof.state==='EXISTS')){
+   if(!voiceRequested&&!writtenRequested&&(proof.state==='CLEAR'||proof.state==='EXISTS')){
     const otherText=introText===WESLEY_INTRO?WESLEY_INTRO_B:WESLEY_INTRO;
     const alternate=await preflightNewStep({...args,text:otherText});
     if(proof.state==='CLEAR'&&alternate.state==='EXISTS'){
@@ -213,7 +224,7 @@ export async function tickIntroductions(deps={}){
     }
    }
    if(proof.state==='UNAVAILABLE')return {state:'HISTORY_UNAVAILABLE'};
-   if(!voiceRequested&&proof.state==='EXISTS'){
+   if(!voiceRequested&&!writtenRequested&&proof.state==='EXISTS'){
     const messageId=String(proof.message?.keyId||proof.message?.key?.id||'');
     const changed=run("UPDATE prospecting_introductions SET stage='SENDING',attempt_at=?,updated_at=? WHERE lead_id=? AND greeting_id=? AND stage='WAITING'",
      now(),now(),item.lead_id,item.greeting_id).changes;
@@ -260,37 +271,37 @@ export async function tickIntroductions(deps={}){
     acknowledgePitchDelivery({leadId:item.lead_id,greetingId:item.greeting_id,kind:'AUDIO',providerId:ack.messageId});
    }else{
     if(!stillAutomated())throw Error('TEXT_OWNER_TAKEOVER');
-    reserveTextReceipt({leadId:item.lead_id,greetingId:item.greeting_id,kind:'INTRO',sessionId:item.session_id,jid:item.phone+'@s.whatsapp.net'});
+    reserveTextReceipt({leadId:item.lead_id,greetingId:receiptId,kind:'INTRO',sessionId:item.session_id,jid:item.phone+'@s.whatsapp.net'});
     const ack=await send('/api/messages/'+encodeURIComponent(item.session_id)+'/'+encodeURIComponent(item.phone+'@s.whatsapp.net')+'/send',
      {method:'POST',data:{message:{text:introText}}});
     if(ack.status!==true)throw Error('TEXT_UNCONFIRMED');
-    acceptTextReceipt({leadId:item.lead_id,greetingId:item.greeting_id,kind:'INTRO',providerId:extractTextMessageId(ack)});
+    acceptTextReceipt({leadId:item.lead_id,greetingId:receiptId,kind:'INTRO',providerId:extractTextMessageId(ack)});
    }
-   const nextStage=voiceRequested?'VOICE_SENT':'SENT';
+   const nextStage=writtenRequested?'CONVERSING':voiceRequested?'VOICE_SENT':'SENT';
    const acceptedAt=now();
    const scheduleVideo=voiceRequested&&automaticPitchVideoEnabled();
    const followupDue=scheduleVideo?new Date(Date.now()+PITCH_PREVIEW_DELAY_MS).toISOString():null;
    run("UPDATE prospecting_introductions SET stage=?,reason=?,sent_at=?,followup_due_at=?,followup_status=?,updated_at=? WHERE lead_id=? AND stage='SENDING'",
-    nextStage,voiceRequested?'PITCH_AUDIO_550':null,acceptedAt,followupDue,scheduleVideo?'WAITING':null,acceptedAt,item.lead_id);
+    nextStage,writtenRequested?'WRITTEN_PROPOSAL_470':voiceRequested?'PITCH_AUDIO_550':null,acceptedAt,followupDue,scheduleVideo?'WAITING':null,acceptedAt,item.lead_id);
    const thread=one('SELECT id FROM threads WHERE lead_id=?',item.lead_id);
    if(thread)addMessage({threadId:thread.id,
-    providerId:(voiceRequested?'intro-voice:':'intro:')+item.greeting_id,direction:'out',
+    providerId:(voiceRequested?'intro-voice:':'intro:')+receiptId,direction:'out',
     body:voiceRequested?`[Áudio original do Wesley: proposta de portfólio R$ ${PITCH_AUDIO_OFFER_BRL}]`:introText,
     status:'sent'});
-   audit(voiceRequested?'PROSPECT_PITCH_AUDIO_SENT':'PROSPECT_INTRO_SENT',item.lead_id,
+   audit(writtenRequested?'PROSPECT_WRITTEN_PROPOSAL_SENT':voiceRequested?'PROSPECT_PITCH_AUDIO_SENT':'PROSPECT_INTRO_SENT',item.lead_id,
     voiceRequested?{voice:true,sourceSha256:PITCH_AUDIO_ORIGINAL_SHA256,offerBRL:PITCH_AUDIO_OFFER_BRL,delaySeconds:30,
-     gatewayAccepted:true,verifiedOnPhone:false}:{delaySeconds:30,variant:intro.variant,sessionId:item.session_id});
+     gatewayAccepted:true,verifiedOnPhone:false}:{delaySeconds:30,variant:intro?.variant||'written',sessionId:item.session_id});
    return {state:nextStage,leadId:item.lead_id,verifiedOnPhone:false};
   }catch(error){
    if(['VOICE_OWNER_TAKEOVER','TEXT_OWNER_TAKEOVER'].includes(String(error?.message||''))){
     if(voiceRequested)cancelPitchDelivery({leadId:item.lead_id,greetingId:item.greeting_id,kind:'AUDIO'});
-    else unknownTextReceipt({leadId:item.lead_id,greetingId:item.greeting_id,kind:'INTRO',error:'MANUAL_TAKEOVER_DURING_RESERVATION'});
+    else unknownTextReceipt({leadId:item.lead_id,greetingId:receiptId,kind:'INTRO',error:'MANUAL_TAKEOVER_DURING_RESERVATION'});
     run("UPDATE prospecting_introductions SET stage='CONVERSING',reason='MANUAL_TAKEOVER',followup_status='CANCELLED',updated_at=? WHERE lead_id=? AND stage='SENDING'",now(),item.lead_id);
     audit('PROSPECT_INTRO_CANCELLED_MANUAL',item.lead_id,{voice:voiceRequested});
     return {state:'CANCELLED',reason:'MANUAL_TAKEOVER'};
    }
    if(voiceRequested)unknownPitchDelivery({leadId:item.lead_id,greetingId:item.greeting_id,kind:'AUDIO',reason:String(error?.message||error)});
-   else unknownTextReceipt({leadId:item.lead_id,greetingId:item.greeting_id,kind:'INTRO',error:String(error?.message||error)});
+   else unknownTextReceipt({leadId:item.lead_id,greetingId:receiptId,kind:'INTRO',error:String(error?.message||error)});
    run("UPDATE prospecting_introductions SET stage='UNKNOWN',reason='Uncertain delivery; verify WhatsApp',updated_at=? WHERE lead_id=? AND stage='SENDING'",now(),item.lead_id);
    audit('PROSPECT_INTRO_UNKNOWN',item.lead_id,{manualReview:true,voice:voiceRequested});
    return {state:'UNKNOWN'};

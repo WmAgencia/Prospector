@@ -6,6 +6,7 @@ import {db,one,all,run,now,audit} from './db.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {waRequest} from './waakg-control.mjs';
 import {queueNotice} from './notifications.mjs';
+import {isWrittenReceiptId,WRITTEN_PROPOSAL} from './written-proposal.mjs';
 import {findSentTextInHistory,loadProspectorHistory} from './prospecting-chat-history.mjs';
 
 db.exec(`CREATE TABLE IF NOT EXISTS prospecting_text_receipts(
@@ -38,7 +39,7 @@ export function reserveTextReceipt({leadId,greetingId,kind,sessionId,jid}={}){
   throw Error('TEXT_RECEIPT_INVALID_ROUTE');
  if(kind==='GREETING'&&!one("SELECT 1 FROM prospecting_batch_items WHERE id=? AND lead_id=? AND status='SENDING'",greetingId,leadId))
   throw Error('TEXT_GREETING_NOT_RESERVED');
- if(kind==='INTRO'&&!one("SELECT 1 FROM prospecting_introductions WHERE lead_id=? AND greeting_id=? AND stage='SENDING'",leadId,greetingId))
+ if(kind==='INTRO'&&!one("SELECT 1 FROM prospecting_introductions WHERE lead_id=? AND greeting_id=? AND stage='SENDING'",leadId,isWrittenReceiptId(greetingId)?greetingId.slice(0,-':written-proposal'.length):greetingId))
   throw Error('TEXT_INTRO_NOT_RESERVED');
  const inserted=run("INSERT OR IGNORE INTO prospecting_text_receipts(lead_id,greeting_id,kind,session_id,jid,attempted_at,status) VALUES(?,?,?,?,?,?,'SENDING')",
   leadId,greetingId,kind,sessionId,jid,now()).changes;
@@ -96,6 +97,7 @@ async function expectedTextForReceipt(record){
  // The transport may have succeeded before the local message was persisted.
  // Recover the approved source copy, not an arbitrary message.
  const {WESLEY_INTRO,greetingForProspect}=await import('./prospecting-introduction.mjs');
+ if(isWrittenReceiptId(record.greeting_id))return WRITTEN_PROPOSAL;
  if(record.kind==='INTRO')return WESLEY_INTRO;
  const lead=one('SELECT * FROM leads WHERE id=?',record.lead_id);
  return lead?greetingForProspect(lead,new Date(record.attempted_at)):'';
@@ -120,6 +122,7 @@ async function restoreHistoryConfirmedStep(record,expectedText){
   audit('PROSPECT_GREETING_RECOVERED_FROM_HISTORY',record.lead_id,{greetingId:record.greeting_id,confirmedStatus:status});
   return true;
  }
+ if(isWrittenReceiptId(record.greeting_id))return false; // unknown written sends remain in manual review, never replayed
  const changed=run("UPDATE prospecting_introductions SET stage='SENT',reason=NULL,sent_at=COALESCE(sent_at,?),updated_at=? WHERE lead_id=? AND greeting_id=? AND session_id=? AND stage='UNKNOWN'",
   now(),now(),record.lead_id,record.greeting_id,record.session_id).changes;
  if(!changed)return false;
