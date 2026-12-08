@@ -108,6 +108,7 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
   audit('PROSPECT_GREETING_ANSWERED',leadId,{dueAt:due,next,voiceRequested:next==='VOICE_WAITING'});
   return {managed:true,queueAi:false,state:next};
  }
+ if(writtenProposalEnabled()&&requestsWrittenProposal(body)&&textReceipt(leadId,writtenReceiptId(item.greeting_id),'INTRO'))return {managed:true,queueAi:false,state:'WRITTEN_ALREADY_ATTEMPTED'};
  if(writtenProposalEnabled()&&['SENT','VOICE_WAITING','VOICE_SENT'].includes(item.stage)&&requestsWrittenProposal(body)){
   if(textReceipt(leadId,writtenReceiptId(item.greeting_id),'INTRO'))return {managed:true,queueAi:false,state:'WRITTEN_ALREADY_ATTEMPTED'};
   run("UPDATE prospecting_introductions SET stage='WRITTEN_WAITING',due_at=?,followup_status=NULL,followup_due_at=NULL,updated_at=? WHERE lead_id=? AND stage IN ('SENT','VOICE_WAITING','VOICE_SENT')",due,now(),leadId);
