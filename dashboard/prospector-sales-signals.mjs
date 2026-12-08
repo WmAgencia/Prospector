@@ -23,6 +23,10 @@ export function acceptsProposalAudio(text=''){
  // A polite greeting before an explicit yes must not hide authorization.
  const s=original.replace(/^\*{0,2}[a-z][a-z .'-]{0,40} \([a-z e]{3,70}\):\*{0,2}\s*/, '').replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]+(?=(?:sim|pode|manda|envia|envie|claro)\b)/,'');
  if(/^(?:sim|claro|pode|pode sim|com certeza|beleza|blz|ok|okay|ta bom|tudo bem|manda|envia|envie|pode mandar|pode enviar|pode falar|pode explicar|fala|manda ai|envia ai|pode sim mandar|pode ser|claro que pode|manda sim|envia sim)[.!? ]*$/.test(s))return true;
+ // A tightly scoped typing or speech-transcription variation of an explicit yes.
+ // Do not broadly replace "por", accept questions, or treat unrelated requests as permission.
+ if(!s.includes('?')&&/^(?:claro|sim|com certeza|beleza|ok)[,!;. ]+(?:pode|por)(?: sim)? me (?:enviar|mandar)(?: (?:o |um |a |essa |sua )?(?:audio|proposta|oferta|detalhes))?(?:[,!. ]+(?:sim|por favor|pra mim))*[.! ]*$/.test(s))return true;
+ if(!s.includes('?')&&/^(?:claro|sim|com certeza|beleza|ok)[,!;. ]+(?:pode(?: sim)?(?: me)? (?:enviar|mandar)|manda|envia|envie)(?: (?:o |um |a |essa |sua )?(?:audio|proposta|oferta|detalhes))?(?:[,!. ]+(?:sim|por favor|pra mim))*[.! ]*$/.test(s))return true;
  // Confirmations such as "Ok, pode enviar" are explicit consent to the
  // previous question asking to send the proposal by voice. Prior negative
  // screening above is mandatory, and the second part must be a send verb.
