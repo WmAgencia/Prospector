@@ -103,10 +103,10 @@ export async function receiveWebhook(req){
    }
   }
  }
- const isAudio=String(data.type||'').toUpperCase()==='AUDIO';
+ const isAudio=['AUDIO','VOICE','PTT'].includes(String(data.type||'').toUpperCase());
  if(isAudio){
   if(process.env.AUDIO_TRANSCRIPTION_ENABLED!=='true')return {status:200,body:{accepted:true,audioPendingSetup:true}};
-  const result=queueInboundAudio({providerId:unique,sessionId:sid,jid,fileUrl:String(data.fileUrl||'')});
+  const result=queueInboundAudio({providerId:unique,sessionId:sid,jid,fileUrl:String(data.fileUrl||data.content?.fileUrl||'')});
   return {status:200,body:{accepted:true,audioQueued:result.queued,reason:result.reason||null}};
  }
  const text=typeof data.content==="string"?data.content:typeof data.content?.text==="string"?data.content.text:"";
