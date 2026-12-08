@@ -342,3 +342,9 @@ test('written proposal is selected instead of audio and sent once',async()=>{
  assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'written-repeat',body:'Pode mandar por escrito?',receivedAt:when}).state,'WRITTEN_ALREADY_ATTEMPTED');
  }finally{delete process.env.PROSPECTOR_WRITTEN_PROPOSAL_ENABLED;}
 });
+
+
+test('short affirmative permission with conversational prefix',()=>{
+ for(const phrase of ['Claro, pode sim','Claro pode sim','Claro! Pode sim.','Sim, pode','Com certeza, pode sim'])assert.equal(acceptsProposalAudio(phrase),true,phrase);
+ for(const phrase of ['Claro, não pode','Claro, pode sim?','Claro, pode sim, mas agora não','Não tenho interesse'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
+});
