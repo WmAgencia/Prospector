@@ -6,7 +6,7 @@ import {waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {queueNotice} from './notifications.mjs';
 import {acceptsProposalAudio,declinesProposalAudio} from './prospector-sales-signals.mjs';
-import {wantsPortfolioPitchAudio} from './portfolio-pitch-audio.mjs';
+import {wantsPortfolioPitchAudio,automaticPitchVideoEnabled} from './portfolio-pitch-audio.mjs';
 import {CAMPAIGN_VIDEO_CAPTION} from './consecom-flow.mjs';
 
 db.exec(`CREATE TABLE IF NOT EXISTS pitch_delivery_receipts(
@@ -179,8 +179,9 @@ async function restoreVerifiedMediaWorkflow(record,messages=[]){
   const safe=lead&&!['NO_INTEREST','INTERESTED','CLOSED_WON'].includes(lead.stage)&&
    owner?.manual_takeover!==1&&!one('SELECT 1 FROM suppressions WHERE phone=?',p.phone)&&
    !otherOutbound&&(Date.now()-audioAt)<6*60*60_000;
-  const due=new Date(audioAt+10_000).toISOString();
-  const status=safe?'WAITING':'UNKNOWN';
+  const videoEnabled=automaticPitchVideoEnabled();
+  const due=videoEnabled?new Date(audioAt+10_000).toISOString():null;
+  const status=videoEnabled?(safe?'WAITING':'UNKNOWN'):null;
   const updated=run(`UPDATE prospecting_introductions SET stage='VOICE_SENT',
    reason='PITCH_AUDIO_550',sent_at=COALESCE(sent_at,?),
    followup_due_at=?,followup_status=?,updated_at=?
@@ -191,8 +192,8 @@ async function restoreVerifiedMediaWorkflow(record,messages=[]){
    addMessage({threadId:thread.id,providerId:'intro-voice:'+p.greeting_id,
     direction:'out',body:'[Áudio original de proposta confirmado no WhatsApp]',status:'sent'});
   audit('PITCH_AUDIO_RECOVERED_FROM_WHATSAPP',p.lead_id,{status:receipt.status,
-   videoQueued:safe,manualReview:!safe,hasMessageId:true});
-  if(!safe)queueNotice('pitch-audio-recovered-review:'+p.greeting_id,'PITCH_DELIVERY_ISSUE',
+   videoQueued:videoEnabled&&safe,manualReview:videoEnabled&&!safe,hasMessageId:true});
+  if(videoEnabled&&!safe)queueNotice('pitch-audio-recovered-review:'+p.greeting_id,'PITCH_DELIVERY_ISSUE',
    '*Prospector — áudio recuperado, vídeo requer conferência*\\nDestino: '+p.phone+
    '\\nO áudio foi localizado pelo ID exato. Confira a conversa antes do próximo envio.\\nhttps://wa.me/'+p.phone,p.lead_id);
   return true;
@@ -357,11 +358,11 @@ export function auditStuckPitchSteps(){
   if(queueNotice('pitch-consent-stuck:'+p.greeting_id,'PITCH_DELIVERY_ISSUE',msg,p.lead_id))flagged++;
  }
  const videos=all("SELECT p.lead_id,p.greeting_id,p.session_id,p.followup_status,p.reason,l.phone,l.business FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id JOIN threads t ON t.lead_id=p.lead_id WHERE p.stage='VOICE_SENT' AND p.sent_at<? AND p.reason IN ('PITCH_AUDIO_550','FOLLOWUP_WINDOW_EXPIRED') AND (p.followup_status IN ('CANCELLED','UNKNOWN') OR (p.followup_status='WAITING' AND p.followup_due_at<?)) AND t.manual_takeover=0 AND l.stage NOT IN ('NO_INTEREST','INTERESTED','CLOSED_WON') ORDER BY p.sent_at DESC LIMIT 60",cutoff,cutoff);
- for(const p of videos){
+ for(const p of automaticPitchVideoEnabled()?videos:[]){
   const msg='*Prospector — verificar vídeo após áudio*\nEmpresa: '+p.business+'\nDestino: '+p.phone+'\nEstado: '+p.followup_status+'\nConversa: https://wa.me/'+p.phone+'\nNão enviar segunda cópia sem verificar a primeira.';
   if(queueNotice('pitch-missing-video:'+p.greeting_id,'PITCH_DELIVERY_ISSUE',msg,p.lead_id))flagged++;
  }
- return {flagged,waiting:waiting.length,consentCandidates:sent.length,videoCandidates:videos.length};
+ return {flagged,waiting:waiting.length,consentCandidates:sent.length,videoCandidates:automaticPitchVideoEnabled()?videos.length:0};
 }
 // Read-only operational health for videos, useful after webhook failures.
 // Does not expose phone numbers or alter WhatsApp state.
