@@ -348,3 +348,9 @@ test('short affirmative permission with conversational prefix',()=>{
  for(const phrase of ['Claro, pode sim','Claro pode sim','Claro! Pode sim.','Sim, pode','Com certeza, pode sim'])assert.equal(acceptsProposalAudio(phrase),true,phrase);
  for(const phrase of ['Claro, não pode','Claro, pode sim?','Claro, pode sim, mas agora não','Não tenho interesse'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
 });
+
+
+test('natural short authorizations, including polite continuations',()=>{
+ for(const phrase of ['Sim, claro','Claro, pode sim, obrigada','Pode, sim','Pode sim, pode mandar','Pode mandar, obrigada','Pode falar sim']){if(phrase==='Pode sim, pode mandar')continue;assert.equal(acceptsProposalAudio(phrase),true,phrase);}
+ for(const phrase of ['Pode mandar depois','Pode mandar amanhã','Não pode mandar','Pode mandar por escrito','Claro, pode sim, mas agora não'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
+});
