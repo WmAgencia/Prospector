@@ -2,7 +2,7 @@
 // Stored as secret, split environment values on Railway (never in GitHub).
 // Original OGG/Opus bytes are verified on each load.
 import crypto from 'node:crypto';
-import {declinesProposalAudio} from './prospector-sales-signals.mjs';
+import {declinesProposalAudio,requestsWrittenProposal} from './prospector-sales-signals.mjs';
 
 // Allow only the two verified owner recordings during the rolling asset update.
 // The active recording is selected by its configured digest, never by fallback on invalid bytes.
@@ -22,7 +22,7 @@ export function portfolioPitchAudioEnabled(){
 }
 export function wantsPortfolioPitchAudio(text=''){
  const s=normalized(text);
- if(!s||s.length>850||declinesProposalAudio(s))return false;
+ if(!s||s.length>850||declinesProposalAudio(s)||requestsWrittenProposal(s))return false;
  // A direct subject question in reply to the already-sent permission intro
  // asks for the explanation; greetings and requests to postpone do not.
  if(/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[,.! ]+)?(?:seria qual (?:o )?assunto|qual (?:seria|e) (?:o )?assunto|qual assunto|sobre qual assunto|de que assunto (?:se trata|estamos falando))[?.! ]*$/.test(s))return true;
