@@ -33,6 +33,7 @@ export {WESLEY_INTRO,WESLEY_INTRO_B};
 initIntroAB(db);
 
 export const INTRO_DELAY_MS=30_000;
+export const VOICE_PERMISSION_DELAY_MS=120_000;
 export const PITCH_PREVIEW_DELAY_MS=10_000;
 export const PITCH_PREVIEW_TEXT=CAMPAIGN_VIDEO_CAPTION;
 export const PITCH_VIDEO_SOURCE_SHA256='326b9d042adba1b3b996811f6ad37fe4b79aafde58f363f92db3d71ce6d9df1b';
@@ -119,8 +120,9 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
  if(item.stage==='WAITING')return {managed:true,queueAi:false,state:'WAITING'};
  if(item.stage==='VOICE_WAITING')return {managed:true,queueAi:false,state:'VOICE_WAITING'};
  if(item.stage==='SENT'&&(wantsVoice||acceptsProposalAudio(body))){
-  run("UPDATE prospecting_introductions SET stage='VOICE_WAITING',due_at=?,updated_at=? WHERE lead_id=? AND stage='SENT'",due,now(),leadId);
-  audit('PROSPECT_PITCH_VOICE_REQUESTED',leadId,{dueAt:due,afterTextIntro:true});
+  const voiceDue=new Date(timestamp.getTime()+VOICE_PERMISSION_DELAY_MS).toISOString();
+  run("UPDATE prospecting_introductions SET stage='VOICE_WAITING',due_at=?,updated_at=? WHERE lead_id=? AND stage='SENT'",voiceDue,now(),leadId);
+  audit('PROSPECT_PITCH_VOICE_REQUESTED',leadId,{dueAt:voiceDue,afterTextIntro:true});
   return {managed:true,queueAi:false,state:'VOICE_WAITING'};
  }
  if(item.stage==='SENT')return {managed:true,queueAi:false,state:'AWAITING_AUDIO_PERMISSION'};
@@ -292,7 +294,7 @@ export async function tickIntroductions(deps={}){
     body:voiceRequested?`[Áudio original do Wesley: proposta de portfólio R$ ${PITCH_AUDIO_OFFER_BRL}]`:introText,
     status:'sent'});
    audit(writtenRequested?'PROSPECT_WRITTEN_PROPOSAL_SENT':voiceRequested?'PROSPECT_PITCH_AUDIO_SENT':'PROSPECT_INTRO_SENT',item.lead_id,
-    voiceRequested?{voice:true,sourceSha256:PITCH_AUDIO_ORIGINAL_SHA256,offerBRL:PITCH_AUDIO_OFFER_BRL,delaySeconds:30,
+    voiceRequested?{voice:true,sourceSha256:PITCH_AUDIO_ORIGINAL_SHA256,offerBRL:PITCH_AUDIO_OFFER_BRL,delaySeconds:VOICE_PERMISSION_DELAY_MS/1000,
      gatewayAccepted:true,verifiedOnPhone:false}:{delaySeconds:30,variant:intro?.variant||'written',sessionId:item.session_id});
    return {state:nextStage,leadId:item.lead_id,verifiedOnPhone:false};
   }catch(error){
