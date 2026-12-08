@@ -44,7 +44,7 @@ test('phrases asking for the offer choose voice; generic greetings do not',()=>{
 });
 test('first reply delivers Wesley permission question; second affirmative delivers only original audio, once',async()=>{
  const {lead,jid}=addAuthorized();
- const when=new Date(Date.now()-42000);
+ const when=new Date(Date.now()-132000);
  const first=routeIntroductionReply({leadId:lead.id,providerId:'inbound-1',body:'Oi, pode falar. É sobre o quê?',receivedAt:when});
  assert.equal(first.state,'WAITING');assert.equal(first.queueAi,false);
  let textCount=0,voiceCount=0;
@@ -82,7 +82,7 @@ test('existing conversation sends authorization text, audio and one confirmed vi
  outside.setUTCHours(21,0,0,0); // 18:00 in São Paulo
  const {insideApproachWindow}=await import('../dashboard/outreach-window.mjs');
  assert.equal(insideApproachWindow(outside),false);
- const when=new Date(outside.getTime()-42000);
+ const when=new Date(outside.getTime()-132000);
  assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'video-first',body:'Oi',receivedAt:when}).state,'WAITING');
  assert.equal((await tickIntroductions({currentTime:()=>outside.getTime(),session:()=> 'consecom-principal',status:async()=>({connected:true}),
   send:async()=>({status:true})})).state,'SENT');
@@ -331,7 +331,7 @@ test('written proposal is selected instead of audio and sent once',async()=>{
  process.env.PROSPECTOR_WRITTEN_PROPOSAL_ENABLED='true';
  try{
  const {lead,greetingId}=addAuthorized();
- const when=new Date(Date.now()-42000);
+ const when=new Date(Date.now()-132000);
  db.run("UPDATE prospecting_introductions SET stage='SENT',sent_at=? WHERE lead_id=?",when.toISOString(),lead.id);
  assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'written-yes',body:'Pode mandar por escrito?',receivedAt:when}).state,'WRITTEN_WAITING');
  let sends=0;
@@ -359,4 +359,16 @@ test('natural short authorizations, including polite continuations',()=>{
 test('polite greeting plus consent in the same WhatsApp message',()=>{
  for(const phrase of ['ola, tudo bem e você ? pode sim','Oi, tudo bem e vc? Pode mandar','Tudo bem, e você? Claro, pode sim.','Bom dia, tudo bem? Pode enviar o áudio'])assert.equal(acceptsProposalAudio(phrase),true,phrase);
  for(const phrase of ['Olá, tudo bem e você?','Olá, tudo bem? Não quero receber','Tudo bem e você? Pode mandar depois','Tudo bem? Pode mandar por escrito'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
+});
+
+
+test('named confirmation schedules audio for two minutes after permission',()=>{
+ const {lead}=addAuthorized();
+ const at=new Date();
+ db.run("UPDATE prospecting_introductions SET stage='SENT',sent_at=? WHERE lead_id=?",new Date(at.getTime()-60000).toISOString(),lead.id);
+ assert.equal(acceptsProposalAudio('Com certeza Wesley.'),true);
+ assert.equal(acceptsProposalAudio('Com certeza Wesley, não quero receber'),false);
+ assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'named-yes',body:'Com certeza Wesley.',receivedAt:at}).state,'VOICE_WAITING');
+ assert.equal(Date.parse(introductionStatus(lead.id).due_at)-at.getTime(),120000);
+ db.run("UPDATE prospecting_introductions SET stage='CANCELLED' WHERE lead_id=?",lead.id);
 });

@@ -380,7 +380,8 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
    audit('PITCH_CONSENT_OWNER_CONFIRMED_AUDIO',p.lead_id,{session:p.session_id,providerId:remoteId(voice),source:'explicit_operator_instruction'});
   }
   if(!reply)continue;
-  const due=new Date(Math.max(Date.now(),ageMs(reply.received_at)+30_000)).toISOString();
+  const {VOICE_PERMISSION_DELAY_MS}=await import('./prospecting-introduction.mjs');
+  const due=new Date(Math.max(Date.now(),ageMs(reply.received_at)+VOICE_PERMISSION_DELAY_MS)).toISOString();
   // Revalidate after the remote I/O, including fresh operator takeovers/opt-outs.
   const changed=run("UPDATE prospecting_introductions SET stage='VOICE_WAITING',due_at=?,updated_at=? WHERE lead_id=? AND greeting_id=? AND session_id=? AND stage='SENT' AND EXISTS(SELECT 1 FROM threads t WHERE t.lead_id=? AND t.manual_takeover=0) AND EXISTS(SELECT 1 FROM leads l WHERE l.id=? AND l.stage NOT IN ('NO_INTEREST','INTERESTED','CLOSED_WON')) AND NOT EXISTS(SELECT 1 FROM pitch_delivery_receipts r WHERE r.lead_id=? AND r.greeting_id=? AND r.kind='AUDIO')",
    due,now(),p.lead_id,p.greeting_id,p.session_id,p.lead_id,p.lead_id,p.lead_id,p.greeting_id).changes;
