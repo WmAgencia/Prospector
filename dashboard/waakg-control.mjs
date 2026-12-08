@@ -1,6 +1,6 @@
 // Private WA-AKG control-plane for the Prospector dashboard.
 // All credentials remain in Railway variables; no admin tokens sent to the browser.
-import {getSetting,setSetting,all,one} from "./db.mjs";
+import {getSetting,setSetting,all} from "./db.mjs";
 import {balancedApproachMode} from './approach-cadence.mjs';
 import {randomUUID} from 'node:crypto';
 import {managedSessions,isManagedSession,registerSession,nextConnectedSession,rotationCursor} from './waakg-session-registry.mjs';
@@ -199,7 +199,8 @@ export async function waCreateSession(label){
 export const BALANCED_SENDER_SUFFIXES=['7336','2994'];
 export const BALANCED_SENDER_LIMIT=45;
 export function balancedSenderCount(suffix,sessionId,at=new Date()){
- const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(at);
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(p=>[p.type,p.value]));
+ const day=parts.year+'-'+parts.month+'-'+parts.day;
  const rows=all(`SELECT DISTINCT i.lead_id FROM prospecting_batch_items i LEFT JOIN lead_whatsapp_routes r ON r.lead_id=i.lead_id WHERE i.status IN ('SENDING','SENT','UNKNOWN') AND date(i.attempt_at,'-3 hours')=? AND (i.sender_suffix=? OR (i.sender_suffix IS NULL AND r.session_id=?))`,day,suffix,sessionId);
  return rows.length;
 }
@@ -209,7 +210,7 @@ export function chooseBalancedSender(items,cursor,counts){
  const [first,second]=pair.map(group=>group[0]);
  const a=counts[0],b=counts[1];
  if(a>=BALANCED_SENDER_LIMIT&&b>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
- const chosen=a<b?first:b<a?second:cursor===first.session_id?second:first;
+ const chosen=a===0&&b===0?first:a<b?first:b<a?second:cursor===first.session_id?second:first;
  if(counts[chosen===first?0:1]>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
  return {connected:true,sessionId:chosen.session_id,numberSuffix:chosen.numberSuffix,cursor};
 }
