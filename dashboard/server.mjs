@@ -1127,7 +1127,7 @@ if(/^55\d{10,11}$/.test(process.env.PROSPECTOR_TARGET_PITCH_PHONE||'')){
  setTimeout(async()=>{
   try{
    const phone=process.env.PROSPECTOR_TARGET_PITCH_PHONE;
-   const result=await recoverVerifiedUnattemptedPitch({phone,limit:1});
+   const result=await recoverVerifiedUnattemptedPitch({phone,limit:1,operatorConfirmedAudio:process.env.PROSPECTOR_TARGET_PITCH_OWNER_AUDIO_CONFIRMED==='true'});
    const records=all("SELECT p.stage,p.reason,p.followup_status FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id WHERE p.phone=? AND l.phone=?",phone,phone);
    console.info('[target pitch subject recovery]',JSON.stringify({suffix:phone.slice(-4),...result,records}));
   }catch(e){console.warn('[target pitch subject recovery]',String(e?.message||e).slice(0,110));}

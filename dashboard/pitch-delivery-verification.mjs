@@ -284,12 +284,13 @@ export async function reconcilePitchDeliveries({fetchChat=waRequest,limit=4}={})
 // Repair explicit, unprocessed "yes, send the audio" replies when NO media
 // transport was ever attempted. History must include the original text intro
 // and no intervening outbound message. Ambiguity is escalated, never retried.
-export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit=2,phone=''}={}){
+export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit=2,phone='',operatorConfirmedAudio=false}={}){
  const {ownerProspectionPaused}=await import('./prospection-pause.mjs');
  const {conversationAuthorized}=await import('./operator-outreach.mjs');
  if(ownerProspectionPaused())return {state:'PAUSED'};
  const cutoff=new Date(Date.now()-48*3600_000).toISOString();
  const minAge=new Date(Date.now()-90_000).toISOString();
+ if(operatorConfirmedAudio&&!phone)return {state:'EXACT_PHONE_REQUIRED',queued:0};
  if(phone&&!/^55\d{10,11}$/.test(phone))return {state:'INVALID_PHONE',queued:0};
  const rows=all("SELECT p.lead_id,p.greeting_id,p.session_id,p.phone,p.sent_at FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id JOIN threads t ON t.lead_id=p.lead_id WHERE p.stage='SENT' AND p.sent_at>=? AND p.sent_at<? AND t.manual_takeover=0 AND l.stage NOT IN ('INTERESTED','NO_INTEREST','CLOSED_WON')"+(phone?" AND p.phone=? AND l.phone=?":"")+" ORDER BY p.sent_at DESC LIMIT 80",cutoff,minAge,...(phone?[phone,phone]:[]));
  if(phone&&rows.length!==1)return {state:'NO_UNIQUE_ELIGIBLE_INTRO',candidates:rows.length,queued:0};
@@ -304,13 +305,14 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
   // because a newer message says "obrigado" or asks a follow-up question.
   const replies=all("SELECT provider_id,body,state,received_at FROM waakg_inbox WHERE lead_id=? AND session_id=? AND received_at>=? ORDER BY received_at DESC LIMIT 15",
    p.lead_id,p.session_id,p.sent_at);
-  if(!replies.length)continue;
-  const reply=replies.find(r=>r.state==='REVIEW'&&
+  if(!replies.length&&!operatorConfirmedAudio)continue;
+  let reply=replies.find(r=>r.state==='REVIEW'&&
    (acceptsProposalAudio(r.body)||wantsPortfolioPitchAudio(r.body)));
-  if(!reply)continue;
+  if(!reply&&!operatorConfirmedAudio)continue;
+  if(operatorConfirmedAudio&&replies.some(r=>r.state!=='REVIEW'||declinesProposalAudio(r.body)))continue;
   // A refusal, human takeover or opt-out AFTER consent invalidates recovery.
   // Only harmless additional replies may follow the verified opt-in.
-  if(replies.some(r=>ageMs(r.received_at)>ageMs(reply.received_at)&&
+  if(reply&&replies.some(r=>ageMs(r.received_at)>ageMs(reply.received_at)&&
     (r.state!=='REVIEW'||declinesProposalAudio(r.body))))continue;
   const intro=one("SELECT m.rowid AS rowid,m.body FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.provider_id=? AND m.direction='out'",p.lead_id,'intro:'+p.greeting_id);
   if(!intro||!intro.body)continue;
@@ -329,6 +331,16 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
   if(!confirmedIntro){review++;continue;}
   const laterOutbound=history.some(m=>m.fromMe===true&&ageMs(m.timestamp)>ageMs(confirmedIntro.timestamp)+1000);
   if(laterOutbound){review++;continue;}
+  if(!reply&&operatorConfirmedAudio){
+   // Explicit owner instruction for this exact recipient, not a fabricated transcript.
+   // Require the actual latest inbound message after the permission request to be audio.
+   const inbound=history.filter(m=>m.fromMe===false&&ageMs(m.timestamp)>ageMs(confirmedIntro.timestamp)).sort((a,b)=>ageMs(b.timestamp)-ageMs(a.timestamp));
+   const voice=inbound[0];
+   if(!voice||!expectedType(voice.type,'AUDIO')||!validId(remoteId(voice))){review++;continue;}
+   reply={received_at:new Date(ageMs(voice.timestamp)).toISOString()};
+   audit('PITCH_CONSENT_OWNER_CONFIRMED_AUDIO',p.lead_id,{session:p.session_id,providerId:remoteId(voice),source:'explicit_operator_instruction'});
+  }
+  if(!reply)continue;
   const due=new Date(Math.max(Date.now(),ageMs(reply.received_at)+30_000)).toISOString();
   // Revalidate after the remote I/O, including fresh operator takeovers/opt-outs.
   const changed=run("UPDATE prospecting_introductions SET stage='VOICE_WAITING',due_at=?,updated_at=? WHERE lead_id=? AND greeting_id=? AND session_id=? AND stage='SENT' AND EXISTS(SELECT 1 FROM threads t WHERE t.lead_id=? AND t.manual_takeover=0) AND EXISTS(SELECT 1 FROM leads l WHERE l.id=? AND l.stage NOT IN ('NO_INTEREST','INTERESTED','CLOSED_WON')) AND NOT EXISTS(SELECT 1 FROM pitch_delivery_receipts r WHERE r.lead_id=? AND r.greeting_id=? AND r.kind='AUDIO')",
