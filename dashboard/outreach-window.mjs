@@ -2,6 +2,7 @@
 // Monday-Friday: 08:00-17:30, Saturday: 08:00-17:00, Sunday: no approaches.
 // End is exclusive. Replies to existing conversations are independent.
 import {getSetting} from './db.mjs';
+import {balancedApproachMode} from './approach-cadence.mjs';
 export const FIRST_APPROACH_START_MINUTES=8*60;
 export const FIRST_APPROACH_END_MINUTES=17*60+30;
 export const SATURDAY_APPROACH_END_MINUTES=17*60;
@@ -23,7 +24,7 @@ export function isOutboundBusinessDay(at=new Date()){
  return saoPauloOutreachDay(at)!=='sunday';
 }
 export function prospectingWindowLabel(){
- return 'Seg–Sex 08:00–17:30; Sáb 08:00–17:00; Dom sem primeiras abordagens (America/Sao_Paulo)';
+ return 'Seg–Sex 08:00–17:30; Sáb 08:00–17:00; Dom sem primeiras abordagens'+(balancedApproachMode()?'; pausa 12:00–13:00':'')+' (America/Sao_Paulo)';
 }
 export function insideApproachWindow(at=new Date()){
  const start=process.env.PROSPECTOR_APPROACH_START_DATE;
@@ -37,6 +38,7 @@ export function insideApproachWindow(at=new Date()){
  const day=saoPauloOutreachDay(at);
  if(day==='sunday')return false;
  const minutes=saoPauloClock(at);
+ if(balancedApproachMode()&&minutes>=12*60&&minutes<13*60)return false;
  const selected=getSetting('client_outreach_hours',null);
  const parse=value=>{const m=/^(\d\d):([0-5]\d)$/.exec(String(value||''));return m?Number(m[1])*60+Number(m[2]):NaN;};
  const selectedStart=parse(selected?.start),selectedEnd=parse(selected?.end);

@@ -1,6 +1,7 @@
 // Private WA-AKG control-plane for the Prospector dashboard.
 // All credentials remain in Railway variables; no admin tokens sent to the browser.
-import {getSetting,setSetting} from "./db.mjs";
+import {getSetting,setSetting,all} from "./db.mjs";
+import {balancedApproachMode} from './approach-cadence.mjs';
 import {randomUUID} from 'node:crypto';
 import {managedSessions,isManagedSession,registerSession,nextConnectedSession,rotationCursor} from './waakg-session-registry.mjs';
 import {sessionOutreachBudget} from './session-outreach-budget.mjs';
@@ -195,8 +196,30 @@ export async function waCreateSession(label){
  if(!selectedWaSession())setSetting(sessionKey,sessionId);
  return {sessionId,label:name,...await waConnect(sessionId)};
 }
-export async function selectApproachSender(){
+export const BALANCED_SENDER_SUFFIXES=['7336','2994'];
+export const BALANCED_SENDER_LIMIT=45;
+export function balancedSenderCount(suffix,sessionId,at=new Date()){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(p=>[p.type,p.value]));
+ const day=parts.year+'-'+parts.month+'-'+parts.day;
+ const rows=all(`SELECT DISTINCT i.lead_id FROM prospecting_batch_items i LEFT JOIN lead_whatsapp_routes r ON r.lead_id=i.lead_id WHERE i.status IN ('SENDING','SENT','UNKNOWN') AND date(i.attempt_at,'-3 hours')=? AND (i.sender_suffix=? OR (i.sender_suffix IS NULL AND r.session_id=?))`,day,suffix,sessionId);
+ return rows.length;
+}
+export function chooseBalancedSender(items,cursor,counts){
+ const pair=BALANCED_SENDER_SUFFIXES.map(suffix=>items.filter(x=>x.connected&&x.numberSuffix===suffix));
+ if(pair.some(group=>group.length!==1))return {connected:false,reason:'WAITING_FOR_BOTH_WHATSAPPS'};
+ const [first,second]=pair.map(group=>group[0]);
+ const a=counts[0],b=counts[1];
+ if(a>=BALANCED_SENDER_LIMIT&&b>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
+ const chosen=a===0&&b===0?first:a<b?first:b<a?second:cursor===first.session_id?second:first;
+ if(counts[chosen===first?0:1]>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
+ return {connected:true,sessionId:chosen.session_id,numberSuffix:chosen.numberSuffix,cursor};
+}
+export async function selectApproachSender(at=new Date()){
  const pool=await waSessionList(),cursor=rotationCursor();
+ if(balancedApproachMode()){
+  const counts=BALANCED_SENDER_SUFFIXES.map(suffix=>balancedSenderCount(suffix,pool.items.find(x=>x.connected&&x.numberSuffix===suffix)?.session_id||'',at));
+  return chooseBalancedSender(pool.items,cursor,counts);
+ }
  const sessionId=nextConnectedSession(managedSessions().map(x=>x.session_id),pool.items.filter(x=>x.connected).map(x=>x.session_id),cursor);
  return {connected:!!sessionId,sessionId,cursor,reason:'OFFLINE'};
 }

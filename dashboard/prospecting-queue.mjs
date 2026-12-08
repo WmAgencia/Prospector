@@ -6,7 +6,7 @@ import {db,id,one,all,run,tx,now,audit,getSetting,setSetting,getThread,addMessag
 import {daySP} from './radar.mjs';
 import {dailyApproachBudget} from './daily-approach-limit.mjs';
 import {reserveApproachCredit,settleApproachCredit,availableApproachCredits} from './tenant-credits.mjs';
-import {APPROACH_CADENCE,chooseApproachInterval,approachDueAt} from './approach-cadence.mjs';
+import {APPROACH_CADENCE,chooseApproachInterval,approachDueAt,balancedApproachMode,BALANCED_INTERVAL_MS} from './approach-cadence.mjs';
 import {operatorSelected,recordOperatorSelection} from './operator-outreach.mjs';
 import {documentedOptIn} from './outreach-queue.mjs';
 import {approvalNiche,approvalNichePriority} from './lead-approvals.mjs';
@@ -17,10 +17,10 @@ import {greetingForProspect,registerGreeting} from './prospecting-introduction.m
 import {reserveTextReceipt,acceptTextReceipt,unknownTextReceipt,extractTextMessageId} from './prospecting-text-receipts.mjs';
 import {preflightNewStep} from './prospecting-chat-history.mjs';
 import {queueNotice} from './notifications.mjs';
-import {waRequest,selectedWaSession,waControlStatus,selectApproachSender} from './waakg-control.mjs';
+import {waRequest,selectedWaSession,waControlStatus,selectApproachSender,balancedSenderCount,BALANCED_SENDER_LIMIT} from './waakg-control.mjs';
 import {bindLeadSession,rotationCursor,advanceRotation,managedSessions} from './waakg-session-registry.mjs';
 
-export const APPROACH_INTERVAL_MS=90_000;
+export const APPROACH_INTERVAL_MS=balancedApproachMode()?BALANCED_INTERVAL_MS:90_000;
 // Railway production always requires documented permission; tests may opt in explicitly.
 export const requiresDocumentedOptIn=()=>process.env.PROSPECTOR_COLD_FIRST_APPROACH!=='true'&&(process.env.PROSPECTOR_REQUIRE_DOCUMENTED_OPTIN==='true'||process.env.NODE_ENV==='production'||!!process.env.RAILWAY_ENVIRONMENT);
 db.exec("CREATE TABLE IF NOT EXISTS prospecting_batches(id TEXT PRIMARY KEY,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
@@ -35,6 +35,8 @@ if(!db.prepare('PRAGMA table_info(prospecting_send_clock)').all().some(c=>c.name
 }
 run('INSERT OR IGNORE INTO prospecting_send_clock(id,last_attempt_ms,interval_ms) VALUES(1,0,?)',chooseApproachInterval());
 if(!db.prepare('PRAGMA table_info(prospecting_send_clock)').all().some(c=>c.name==='last_finished_ms'))db.exec('ALTER TABLE prospecting_send_clock ADD COLUMN last_finished_ms INTEGER NOT NULL DEFAULT 0');
+if(!db.prepare('PRAGMA table_info(prospecting_batch_items)').all().some(c=>c.name==='sender_suffix'))db.exec('ALTER TABLE prospecting_batch_items ADD COLUMN sender_suffix TEXT');
+if(balancedApproachMode())run('UPDATE prospecting_send_clock SET interval_ms=? WHERE id=1 AND interval_ms<>?',BALANCED_INTERVAL_MS,BALANCED_INTERVAL_MS);
 // Crash safety: an interrupted network send may have been delivered.
 run("UPDATE prospecting_batch_items SET status='UNKNOWN',error='Processo interrompido; conferir no WhatsApp' WHERE status='SENDING'");
 
@@ -336,7 +338,7 @@ export async function tickApproachQueue(deps={}){
    return {status:'SKIPPED'};
   }
   const rotating=!deps.getWaStatus&&!deps.getSession;
-  const wa=rotating?await selectApproachSender():await getWaStatus(),session=rotating?wa.sessionId:(getSession()||wa.sessionId);
+  const wa=rotating?await selectApproachSender(new Date(time)):await getWaStatus(),session=rotating?wa.sessionId:(getSession()||wa.sessionId);
   if(!wa.connected||!session)return {status:wa.reason||'OFFLINE'};
   if(process.env.PROSPECTOR_TENANT_ID&&!getSetting('training_active',null))return {status:'TRAINING_REVIEW_REQUIRED'};
   const recipient=one('SELECT name,business FROM leads WHERE id=?',next.lead_id);
@@ -376,12 +378,13 @@ export async function tickApproachQueue(deps={}){
    if(batch.origin==='AUTONOMOUS'&&priorityAtSelection!==approvalNichePriority()?.key)return false;
    if(next.prioritySelected&&!documentedOptIn(next.lead_id))return false;
    if(rotating&&rotationCursor()!==wa.cursor)return false;
+   if(rotating&&balancedApproachMode()&&(!wa.numberSuffix||balancedSenderCount(wa.numberSuffix,session,new Date(nowMs))>=BALANCED_SENDER_LIMIT))return false;
    // Reserve both the attempt and its next random interval atomically. Polling,
    // failures and process restarts never reroll or shorten the chosen wait.
    run('UPDATE prospecting_send_clock SET last_attempt_ms=?,interval_ms=? WHERE id=1',nowMs,chooseApproachInterval(latest.interval_ms));
    bindLeadSession(next.lead_id,session);
    if(rotating)advanceRotation(session);
-   run("UPDATE prospecting_batch_items SET status='SENDING',attempt_at=? WHERE id=? AND status='QUEUED'",new Date(nowMs).toISOString(),next.id);
+   run("UPDATE prospecting_batch_items SET status='SENDING',attempt_at=?,sender_suffix=? WHERE id=? AND status='QUEUED'",new Date(nowMs).toISOString(),wa.numberSuffix||null,next.id);
    // No duplicate recipient attempts even after crashes.
    run('INSERT OR IGNORE INTO initial_contacts(lead_id,phone,status,job_id,created_at) VALUES(?,?,?,?,?)',next.lead_id,next.phone,'UNKNOWN',next.id,new Date(nowMs).toISOString());
    return true;
