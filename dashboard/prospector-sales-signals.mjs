@@ -29,6 +29,9 @@ export function acceptsProposalAudio(text=''){
  // A polite greeting before an explicit yes must not hide authorization.
  const s=original.replace(/^\*{0,2}[a-z][a-z .'-]{0,40} \([a-z e]{3,70}\):\*{0,2}\s*/, '').replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,! .-]+(?=(?:sim|pode|manda|envia|envie|claro)\b)/,'');
  if(/^(?:sim|claro|pode|pode sim|com certeza|beleza|blz|ok|okay|ta bom|tudo bem|manda|envia|envie|pode mandar|pode enviar|pode falar|pode explicar|fala|manda ai|envia ai|pode sim mandar|pode ser|claro que pode|manda sim|envia sim)[.!? ]*$/.test(s))return true;
+ // A greeting or polite check-in may precede the explicit permission.
+ const polite=s.match(/^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[,.! ]+)?(?:tudo (?:bem|bom|certo|otimo)|(?:estou|to) bem)(?:[, ]+e (?:voce|vc|vcs|voces|contigo|com voce))?[?!. ,;]+((?:sim|claro|pode|manda|envia|mande|envie|com certeza)\b.*)$/);
+ if(polite&&polite[1]!==s&&acceptsProposalAudio(polite[1]))return true;
  // Common short Brazilian Portuguese answers to an explicit permission question.
  if(!s.includes('?')&&/^(?:(?:sim|claro|com certeza|beleza|ok|okay|ta bom|tudo bem)[,!;. ]+)?(?:pode(?:[,! ]+sim)?(?: (?:me )?(?:enviar|mandar|falar|explicar))?|(?:me )?(?:manda|envia|mande|envie)|sim|claro)(?: (?:o |um |a |essa |sua )?(?:audio|proposta|oferta|detalhes))?(?:[,!. ]+(?:sim|claro|por favor|pfv|pra mim|pode ser|obrigad[oa]|valeu))*[.! ]*$/.test(s)&&!/\b(?:mais tarde|depois|amanha|nao|nunca|quando eu)\b/.test(s))return true;
  // An affirmative answer to the already-sent permission question.
