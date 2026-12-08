@@ -5,7 +5,7 @@ import {db,one,all,run,now,audit} from './db.mjs';
 import {waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {queueNotice} from './notifications.mjs';
-import {acceptsProposalAudio,declinesProposalAudio} from './prospector-sales-signals.mjs';
+import {acceptsProposalAudio,declinesProposalAudio,requestsWrittenProposal} from './prospector-sales-signals.mjs';
 import {wantsPortfolioPitchAudio,automaticPitchVideoEnabled} from './portfolio-pitch-audio.mjs';
 import {CAMPAIGN_VIDEO_CAPTION} from './consecom-flow.mjs';
 
@@ -284,6 +284,7 @@ export async function reconcilePitchDeliveries({fetchChat=waRequest,limit=4}={})
 // Repair explicit, unprocessed "yes, send the audio" replies when NO media
 // transport was ever attempted. History must include the original text intro
 // and no intervening outbound message. Ambiguity is escalated, never retried.
+const pitchHistoryChecked=new Map();
 export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit=2,phone='',operatorConfirmedAudio=false}={}){
  const {ownerProspectionPaused}=await import('./prospection-pause.mjs');
  const {conversationAuthorized}=await import('./operator-outreach.mjs');
@@ -294,7 +295,9 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
  if(phone&&!/^55\d{10,11}$/.test(phone))return {state:'INVALID_PHONE',queued:0};
  const rows=all("SELECT p.lead_id,p.greeting_id,p.session_id,p.phone,p.sent_at FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id JOIN threads t ON t.lead_id=p.lead_id WHERE p.stage='SENT' AND p.sent_at>=? AND p.sent_at<? AND t.manual_takeover=0 AND l.stage NOT IN ('INTERESTED','NO_INTEREST','CLOSED_WON')"+(phone?" AND p.phone=? AND l.phone=?":"")+" ORDER BY p.sent_at DESC LIMIT 80",cutoff,minAge,...(phone?[phone,phone]:[]));
  if(phone&&rows.length!==1)return {state:'NO_UNIQUE_ELIGIBLE_INTRO',candidates:rows.length,queued:0};
- let queued=0,review=0;
+ let queued=0,review=0,historyChecks=0,transcriptionQueued=0,historyRecovered=0;
+ let targetDiagnostic=null;
+ for(const [key,until] of pitchHistoryChecked)if(until<=Date.now())pitchHistoryChecked.delete(key);
  for(const p of rows){
   if(queued>=Math.max(1,Math.min(3,Number(limit)||2)))break;
   if(!conversationAuthorized(p.lead_id)||!isManagedSession(p.session_id)||leadSession(p.lead_id)!==p.session_id)continue;
@@ -305,19 +308,24 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
   // because a newer message says "obrigado" or asks a follow-up question.
   const replies=all("SELECT provider_id,body,state,received_at FROM waakg_inbox WHERE lead_id=? AND session_id=? AND received_at>=? ORDER BY received_at DESC LIMIT 15",
    p.lead_id,p.session_id,p.sent_at);
-  if(!replies.length&&!operatorConfirmedAudio)continue;
+
   let reply=replies.find(r=>r.state==='REVIEW'&&
    (acceptsProposalAudio(r.body)||wantsPortfolioPitchAudio(r.body)));
-  if(!reply&&!operatorConfirmedAudio)continue;
+
   if(operatorConfirmedAudio&&replies.some(r=>r.state!=='REVIEW'||declinesProposalAudio(r.body)))continue;
   // A refusal, human takeover or opt-out AFTER consent invalidates recovery.
   // Only harmless additional replies may follow the verified opt-in.
   if(reply&&replies.some(r=>ageMs(r.received_at)>ageMs(reply.received_at)&&
-    (r.state!=='REVIEW'||declinesProposalAudio(r.body))))continue;
+    (r.state!=='REVIEW'||declinesProposalAudio(r.body)||requestsWrittenProposal(r.body))))continue;
   const intro=one("SELECT m.rowid AS rowid,m.body FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.provider_id=? AND m.direction='out'",p.lead_id,'intro:'+p.greeting_id);
   if(!intro||!intro.body)continue;
   const newer=one("SELECT 1 FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.rowid>? AND m.direction='out' LIMIT 1",p.lead_id,intro.rowid);
   if(newer)continue;
+  if(!phone&&!reply&&!operatorConfirmedAudio){
+   if(historyChecks>=6||pitchHistoryChecked.has(p.greeting_id))continue;
+   pitchHistoryChecked.set(p.greeting_id,Date.now()+5*60_000);
+   historyChecks++;
+  }
   let history=null;
   try{
    const response=await fetchChat('/api/chat/'+encodeURIComponent(p.session_id)+'/'+encodeURIComponent(p.phone+'@s.whatsapp.net'));
@@ -330,7 +338,38 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
    String(m.content||'').replace(/\s+/g,' ').trim()===expected&&Math.abs(ageMs(m.timestamp)-sentAt)<4*60_000);
   if(!confirmedIntro){review++;continue;}
   const laterOutbound=history.some(m=>m.fromMe===true&&ageMs(m.timestamp)>ageMs(confirmedIntro.timestamp)+1000);
-  if(laterOutbound){review++;continue;}
+  if(laterOutbound){review++;if(phone)targetDiagnostic='OUTBOUND_ALREADY_EXISTS';continue;}
+  const incoming=history.filter(m=>m.fromMe===false&&ageMs(m.timestamp)>ageMs(confirmedIntro.timestamp)).sort((a,b)=>ageMs(b.timestamp)-ageMs(a.timestamp));
+  const latest=incoming[0];
+  // If the webhook was missed, replay only a verified inbound message on the
+  // exact managed conversation, after the permission question. No synthetic consent.
+  if(!reply&&!operatorConfirmedAudio&&latest&&validId(remoteId(latest))){
+   const jid=p.phone+'@s.whatsapp.net',unique=p.session_id+':'+remoteId(latest);
+   if(replies.some(r=>r.state!=='REVIEW'||declinesProposalAudio(r.body)))continue;
+   if(expectedType(latest.type,'AUDIO')){
+    if(process.env.AUDIO_TRANSCRIPTION_ENABLED==='true'){
+     const {queueInboundAudio}=await import('./waakg-audio-inbound.mjs');
+     const result=queueInboundAudio({providerId:unique,sessionId:p.session_id,jid,fileUrl:String(latest.fileUrl||latest.content?.fileUrl||'')});
+     if(result.queued)transcriptionQueued++;
+     if(phone)targetDiagnostic=result.queued?'AUDIO_TRANSCRIPTION_QUEUED':result.reason;
+    }
+    continue;
+   }
+   const body=typeof latest.content==='string'?latest.content:typeof latest.content?.text==='string'?latest.content.text:'';
+   
+   if(phone)targetDiagnostic={type:cleanStatus(latest.type),permission:acceptsProposalAudio(body),written:requestsWrittenProposal(body),textLength:body.length};
+   if(cleanStatus(latest.type)==='TEXT'&&(acceptsProposalAudio(body)||requestsWrittenProposal(body))&&!one('SELECT 1 FROM waakg_inbox WHERE provider_id=?',unique)){
+    const {recordInboundTranscript}=await import('./waakg-bridge.mjs');
+    const result=recordInboundTranscript({sessionId:p.session_id,jid,unique,content:body,source:'HISTORY'});
+    if(result?.body?.processed){historyRecovered++;const stage=one('SELECT stage FROM prospecting_introductions WHERE lead_id=?',p.lead_id)?.stage;if(['VOICE_WAITING','WRITTEN_WAITING'].includes(stage))queued++;}
+    continue;
+   }
+  }
+  if(reply&&latest&&ageMs(latest.timestamp)>ageMs(reply.received_at)+1000){
+   const body=typeof latest.content==='string'?latest.content:latest.content?.text||'';
+   
+   if(expectedType(latest.type,'AUDIO')||declinesProposalAudio(body)||requestsWrittenProposal(body))continue;
+  }
   if(!reply&&operatorConfirmedAudio){
    // Explicit owner instruction for this exact recipient, not a fabricated transcript.
    // Require the actual latest inbound message after the permission request to be audio.
@@ -350,7 +389,7 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
    audit('PITCH_CONSENT_AUTO_RECOVERED',p.lead_id,{session:p.session_id,source:'verified_whatsapp_history',dueAt:due});
   }
  }
- return {state:'CHECKED',candidates:rows.length,queued,review};
+ return {state:'CHECKED',candidates:rows.length,queued,review,historyChecks,transcriptionQueued,historyRecovered,...(phone?{targetDiagnostic}:{})};
 }
 
 export function auditStuckPitchSteps(){

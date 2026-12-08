@@ -1047,7 +1047,7 @@ const prospectQueueTimer=setInterval(()=>{if(ownerProspectionPaused())return;tic
  if(result.status==='UNKNOWN')console.warn('[prospect queue] send status UNKNOWN: manual review required');
 }).catch(error=>console.error('[prospect queue]',String(error?.message||error).slice(0,160)));},1000);
 const prospectIntroductionTimer=setInterval(()=>{if(ownerProspectionPaused())return;tickIntroductions().then(result=>{
- if(['SENT','VOICE_SENT','UNKNOWN','CANCELLED'].includes(result.state))notify();
+ if(['SENT','VOICE_SENT','CONVERSING','UNKNOWN','CANCELLED'].includes(result.state))notify();
  if(result.state==='UNKNOWN')console.warn('[prospect introduction] uncertain delivery; manual review required');
 }).catch(e=>console.error('[prospect introduction]',String(e?.message||e).slice(0,160)));},1000);
 const pitchPreviewTimer=setInterval(()=>{

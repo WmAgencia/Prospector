@@ -153,6 +153,7 @@ export function routeIntroductionReply({leadId,providerId,body='',inboxState='RE
 }
 
 let busy=false;
+const introCheckAfter=new Map();
 export async function tickIntroductions(deps={}){
  if(ownerProspectionPaused())return {state:'PAUSED_BY_OWNER'};
  if(busy)return {state:'BUSY'};
@@ -161,8 +162,10 @@ export async function tickIntroductions(deps={}){
  busy=true;
  try{
   const at=currentTime();
-  const item=one("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING','WRITTEN_WAITING') AND p.due_at<=?"+(deps.targetLeadId?" AND p.lead_id=? AND p.stage='VOICE_WAITING'":"")+" ORDER BY p.due_at LIMIT 1",new Date(at).toISOString(),...(deps.targetLeadId?[deps.targetLeadId]:[]));
-  if(!item)return {state:'IDLE'};
+  for(const [key,until] of introCheckAfter)if(until<=at)introCheckAfter.delete(key);
+  const candidates=all("SELECT p.*,l.stage lead_stage,l.contact_permission,l.id id,t.manual_takeover FROM prospecting_introductions p JOIN leads l ON l.id=p.lead_id LEFT JOIN threads t ON t.lead_id=l.id WHERE p.stage IN ('WAITING','VOICE_WAITING','WRITTEN_WAITING') AND p.due_at<=?"+(deps.targetLeadId?" AND p.lead_id=? AND p.stage='VOICE_WAITING'":"")+" ORDER BY p.due_at LIMIT 100",new Date(at).toISOString(),...(deps.targetLeadId?[deps.targetLeadId]:[]));
+  const item=candidates.find(p=>!introCheckAfter.has(p.lead_id));
+  if(!item)return {state:candidates.length?'CHECK_DEFERRED':'IDLE'};
   const voiceRequested=item.stage==='VOICE_WAITING',writtenRequested=item.stage==='WRITTEN_WAITING';
   const receiptId=writtenRequested?writtenReceiptId(item.greeting_id):item.greeting_id;
   const eligible=()=>{
@@ -197,7 +200,7 @@ export async function tickIntroductions(deps={}){
    }catch(e){return {state:'VOICE_ASSET_UNAVAILABLE',reason:String(e?.message||e).slice(0,85)};}
   }
   const wa=await status(item.session_id);
-  if(!wa.connected)return {state:'OFFLINE'};
+  if(!wa.connected){introCheckAfter.set(item.lead_id,at+30_000);return {state:'OFFLINE'};}
   if(!eligible()){cancelIntroduction(item.lead_id,'ELIGIBILITY_CHANGED');return {state:'CANCELLED'};}
   // This is a brand-new stage (no previous network attempt). Read actual
   // WhatsApp history before issuing its one permitted transport request.
@@ -223,7 +226,7 @@ export async function tickIntroductions(deps={}){
      proof={...alternate,state:alternate.state==='UNAVAILABLE'?'UNAVAILABLE':'POSSIBLE_EXISTING'};
     }
    }
-   if(proof.state==='UNAVAILABLE')return {state:'HISTORY_UNAVAILABLE'};
+   if(proof.state==='UNAVAILABLE'){introCheckAfter.set(item.lead_id,at+30_000);return {state:'HISTORY_UNAVAILABLE'};}
    if(!voiceRequested&&!writtenRequested&&proof.state==='EXISTS'){
     const messageId=String(proof.message?.keyId||proof.message?.key?.id||'');
     const changed=run("UPDATE prospecting_introductions SET stage='SENDING',attempt_at=?,updated_at=? WHERE lead_id=? AND greeting_id=? AND stage='WAITING'",
