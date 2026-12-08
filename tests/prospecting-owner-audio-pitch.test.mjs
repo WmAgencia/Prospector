@@ -321,3 +321,24 @@ test('natural permission replies with typing errors and transcribed speech',()=>
  for(const text of ['Claro por me enviar sim','Claro, pode me enviar sim','Claro, pode enviar sim','Sim, pode me mandar o áudio','Claro pode me enviar a proposta por favor'])assert.equal(acceptsProposalAudio(text),true,text);
  for(const text of ['Claro por me enviar sim, mas agora não','Claro por me enviar sim?','Não pode me enviar','Claro, não quero receber','Claro por me enviar o boleto','Bom dia, tudo certo?'])assert.equal(acceptsProposalAudio(text),false,text);
 });
+
+
+test('written proposal is selected instead of audio and sent once',async()=>{
+ const {requestsWrittenProposal}=await import('../dashboard/prospector-sales-signals.mjs');
+ const {WRITTEN_PROPOSAL}=await import('../dashboard/written-proposal.mjs');
+ for(const phrase of ['Não consigo ouvir áudio agora','Não posso escutar áudio','Pode mandar por escrito?','Prefiro por texto','Agora não consigo ouvir áudio']){assert.equal(requestsWrittenProposal(phrase),true,phrase);assert.equal(acceptsProposalAudio(phrase),false);assert.equal(wantsPortfolioPitchAudio(phrase),false);}
+ for(const phrase of ['Não tenho interesse','Não consigo ouvir áudio e não tenho interesse','Pode mandar o áudio','Vou ouvir depois','Não quero receber mensagens'])assert.equal(requestsWrittenProposal(phrase),false,phrase);
+ process.env.PROSPECTOR_WRITTEN_PROPOSAL_ENABLED='true';
+ try{
+ const {lead,greetingId}=addAuthorized();
+ const when=new Date(Date.now()-42000);
+ db.run("UPDATE prospecting_introductions SET stage='SENT',sent_at=? WHERE lead_id=?",when.toISOString(),lead.id);
+ assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'written-yes',body:'Pode mandar por escrito?',receivedAt:when}).state,'WRITTEN_WAITING');
+ let sends=0;
+ const result=await tickIntroductions({currentTime:()=>Date.now(),session:()=> 'consecom-principal',status:async()=>({connected:true}),send:async(_path,opts)=>{sends++;assert.equal(opts.data.message.text,WRITTEN_PROPOSAL);return {status:true,data:{key:{id:'WRITTEN_TEST_MESSAGE'}}};},sendAudio:async()=>{throw Error('NO_AUDIO_EXPECTED');}});
+ assert.equal(result.state,'CONVERSING');assert.equal(sends,1);
+ assert.equal(introductionStatus(lead.id).reason,'WRITTEN_PROPOSAL_470');
+ assert.equal(introductionStatus(lead.id).followup_status,null);
+ assert.equal(routeIntroductionReply({leadId:lead.id,providerId:'written-repeat',body:'Pode mandar por escrito?',receivedAt:when}).state,'WRITTEN_ALREADY_ATTEMPTED');
+ }finally{delete process.env.PROSPECTOR_WRITTEN_PROPOSAL_ENABLED;}
+});
