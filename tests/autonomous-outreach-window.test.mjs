@@ -106,3 +106,34 @@ test('uncertain autonomous send pauses subsequent recipients without retrying',a
  assert.equal(calls,1);
 });
 test.after(()=>{d.db.close();fs.rmSync(dir,{recursive:true,force:true});});
+
+
+test('balanced production mode: lunch break, fixed cadence, verified pair and equal caps',async()=>{
+ process.env.PROSPECTOR_TEST_BALANCED_DUAL_APPROACH='true';
+ try{
+  const {chooseApproachInterval,approachDueAt}=await import('../dashboard/approach-cadence.mjs');
+  const {chooseBalancedSender,balancedSenderCount}=await import('../dashboard/waakg-control.mjs');
+  assert.equal(chooseApproachInterval(90000),335000);
+  assert.equal(approachDueAt({last_attempt_ms:1000,last_finished_ms:2000,interval_ms:90000}),337000);
+  assert.equal(insideApproachWindow(new Date('2026-11-04T14:59:59Z')),true);
+  assert.equal(insideApproachWindow(new Date('2026-11-04T15:00:00Z')),false);
+  assert.equal(insideApproachWindow(new Date('2026-11-04T15:59:59Z')),false);
+  assert.equal(insideApproachWindow(new Date('2026-11-04T16:00:00Z')),true);
+  const first={session_id:'first',numberSuffix:'7336',connected:true},second={session_id:'second',numberSuffix:'2994',connected:true},other={session_id:'other',numberSuffix:'0000',connected:true};
+  const items=[other,second,first];
+  assert.equal(chooseBalancedSender(items,'first',[0,0]).sessionId,'first');
+  assert.equal(chooseBalancedSender(items,'first',[1,0]).sessionId,'second');
+  assert.equal(chooseBalancedSender(items,'second',[1,1]).sessionId,'first');
+  assert.equal(chooseBalancedSender(items,'first',[45,44]).sessionId,'second');
+  assert.equal(chooseBalancedSender(items,'second',[45,45]).reason,'PER_SENDER_DAILY_LIMIT');
+  assert.equal(chooseBalancedSender([first,other],'first',[1,0]).connected,false);
+  assert.equal(chooseBalancedSender([...items,{...first,session_id:'duplicate'}],'first',[1,0]).connected,false);
+  const l=lead('Cota teste','5515999890200');
+  const batchId=d.id(),itemId=d.id();
+  d.run("INSERT INTO prospecting_batches(id,status,created_at,updated_at,origin) VALUES(?,'COMPLETED',?,?,'AUTONOMOUS')",batchId,at.toISOString(),at.toISOString());
+  d.run("INSERT INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,attempt_at,created_at,sender_suffix) VALUES(?,?,?,?,'UNKNOWN',?,?,?)",itemId,batchId,l.id,l.phone,at.toISOString(),at.toISOString(),'7336');
+  assert.equal(balancedSenderCount('7336','first',at),1);
+  assert.equal(balancedSenderCount('7336','replacement',at),1);
+  assert.equal(balancedSenderCount('2994','second',at),0);
+ }finally{delete process.env.PROSPECTOR_TEST_BALANCED_DUAL_APPROACH;}
+});
