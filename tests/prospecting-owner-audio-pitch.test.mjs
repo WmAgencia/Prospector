@@ -354,3 +354,9 @@ test('natural short authorizations, including polite continuations',()=>{
  for(const phrase of ['Sim, claro','Claro, pode sim, obrigada','Pode, sim','Pode sim, pode mandar','Pode mandar, obrigada','Pode falar sim']){if(phrase==='Pode sim, pode mandar')continue;assert.equal(acceptsProposalAudio(phrase),true,phrase);}
  for(const phrase of ['Pode mandar depois','Pode mandar amanhã','Não pode mandar','Pode mandar por escrito','Claro, pode sim, mas agora não'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
 });
+
+
+test('polite greeting plus consent in the same WhatsApp message',()=>{
+ for(const phrase of ['ola, tudo bem e você ? pode sim','Oi, tudo bem e vc? Pode mandar','Tudo bem, e você? Claro, pode sim.','Bom dia, tudo bem? Pode enviar o áudio'])assert.equal(acceptsProposalAudio(phrase),true,phrase);
+ for(const phrase of ['Olá, tudo bem e você?','Olá, tudo bem? Não quero receber','Tudo bem e você? Pode mandar depois','Tudo bem? Pode mandar por escrito'])assert.equal(acceptsProposalAudio(phrase),false,phrase);
+});
