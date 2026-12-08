@@ -5,7 +5,7 @@ import {db,one,all,run,now,audit} from './db.mjs';
 import {waRequest} from './waakg-control.mjs';
 import {isManagedSession,leadSession} from './waakg-session-registry.mjs';
 import {queueNotice} from './notifications.mjs';
-import {acceptsProposalAudio,declinesProposalAudio} from './prospector-sales-signals.mjs';
+import {acceptsProposalAudio,declinesProposalAudio,requestsWrittenProposal} from './prospector-sales-signals.mjs';
 import {wantsPortfolioPitchAudio,automaticPitchVideoEnabled} from './portfolio-pitch-audio.mjs';
 import {CAMPAIGN_VIDEO_CAPTION} from './consecom-flow.mjs';
 
@@ -316,7 +316,7 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
   // A refusal, human takeover or opt-out AFTER consent invalidates recovery.
   // Only harmless additional replies may follow the verified opt-in.
   if(reply&&replies.some(r=>ageMs(r.received_at)>ageMs(reply.received_at)&&
-    (r.state!=='REVIEW'||declinesProposalAudio(r.body))))continue;
+    (r.state!=='REVIEW'||declinesProposalAudio(r.body)||requestsWrittenProposal(r.body))))continue;
   const intro=one("SELECT m.rowid AS rowid,m.body FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.provider_id=? AND m.direction='out'",p.lead_id,'intro:'+p.greeting_id);
   if(!intro||!intro.body)continue;
   const newer=one("SELECT 1 FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.lead_id=? AND m.rowid>? AND m.direction='out' LIMIT 1",p.lead_id,intro.rowid);
@@ -356,8 +356,8 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
     continue;
    }
    const body=typeof latest.content==='string'?latest.content:typeof latest.content?.text==='string'?latest.content.text:'';
-   const {requestsWrittenProposal}=await import('./prospector-sales-signals.mjs');
-   if(phone)targetDiagnostic={type:cleanStatus(latest.type),permission:acceptsProposalAudio(body),written:requestsWrittenProposal(body),text:body.slice(0,250)};
+   
+   if(phone)targetDiagnostic={type:cleanStatus(latest.type),permission:acceptsProposalAudio(body),written:requestsWrittenProposal(body),textLength:body.length};
    if(cleanStatus(latest.type)==='TEXT'&&(acceptsProposalAudio(body)||requestsWrittenProposal(body))&&!one('SELECT 1 FROM waakg_inbox WHERE provider_id=?',unique)){
     const {recordInboundTranscript}=await import('./waakg-bridge.mjs');
     const result=recordInboundTranscript({sessionId:p.session_id,jid,unique,content:body,source:'HISTORY'});
@@ -367,7 +367,7 @@ export async function recoverVerifiedUnattemptedPitch({fetchChat=waRequest,limit
   }
   if(reply&&latest&&ageMs(latest.timestamp)>ageMs(reply.received_at)+1000){
    const body=typeof latest.content==='string'?latest.content:latest.content?.text||'';
-   const {requestsWrittenProposal}=await import('./prospector-sales-signals.mjs');
+   
    if(expectedType(latest.type,'AUDIO')||declinesProposalAudio(body)||requestsWrittenProposal(body))continue;
   }
   if(!reply&&operatorConfirmedAudio){
