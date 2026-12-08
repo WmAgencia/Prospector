@@ -1,5 +1,5 @@
 import {randomInt} from 'node:crypto';
-export const balancedApproachMode=()=>process.env.PROSPECTOR_BALANCED_DUAL_APPROACH==='true'&&!process.env.PROSPECTOR_TENANT_ID;
+export const balancedApproachMode=()=>(process.env.NODE_TEST_CONTEXT?process.env.PROSPECTOR_TEST_BALANCED_DUAL_APPROACH==='true':process.env.PROSPECTOR_BALANCED_DUAL_APPROACH==='true')&&!process.env.PROSPECTOR_TENANT_ID;
 export const BALANCED_INTERVAL_MS=335_000;
 export const APPROACH_CADENCE=Object.freeze(balancedApproachMode()?{mode:'fixed',minSeconds:335,maxSeconds:335,minDifferenceSeconds:0,measuredFrom:'previous_attempt_finished'}:{mode:'random',minSeconds:90,maxSeconds:180,minDifferenceSeconds:5,measuredFrom:'previous_attempt_finished'});
 export function chooseApproachInterval(previousMs=0,pick=randomInt){
