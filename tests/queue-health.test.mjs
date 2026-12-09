@@ -120,4 +120,22 @@ test('connected senders resting are reported as cooldown rather than ready',()=>
  assert.equal(queueHealth({at,waStatus:'DISCONNECTED',senderReady:false}).reason,'WHATSAPP_OFFLINE');
 });
 
+test('modern approach receipts use the requested local day and report the last accepted attempt',()=>{
+ const reference=new Date('2025-05-14T14:00:00Z');
+ const stamp='2025-05-14T13:55:00.000Z';
+ const batchId=db.id(),itemId=db.id();
+ db.run("INSERT INTO prospecting_batches(id,status,created_at,updated_at,origin) VALUES(?,'COMPLETED',?,?,'AUTONOMOUS')",batchId,stamp,stamp);
+ db.run("INSERT INTO prospecting_batch_items(id,batch_id,lead_id,phone,status,attempt_at,created_at,sender_suffix) VALUES(?,?,?,?,'SENT',?,?,?)",itemId,batchId,lead.id,lead.phone,stamp,stamp,'2994');
+ try{
+  const snapshot=queueHealth({at:reference,waStatus:'CONNECTED'});
+  assert.equal(snapshot.approachToday.accepted,1);
+  assert.equal(snapshot.lastConfirmedInitialAt,stamp);
+  assert.equal(snapshot.lastConfirmedMinutes,5);
+  assert.equal(queueHealth({at:new Date('2025-05-15T14:00:00Z'),waStatus:'CONNECTED'}).approachToday.accepted,0);
+ }finally{
+  db.run('DELETE FROM prospecting_batch_items WHERE id=?',itemId);
+  db.run('DELETE FROM prospecting_batches WHERE id=?',batchId);
+ }
+});
+
 test.after(()=>{db.db.close();fs.rmSync(process.env.PROSPECTOR_DATA_DIR,{recursive:true,force:true});});
