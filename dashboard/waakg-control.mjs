@@ -206,7 +206,14 @@ export function balancedSenderCount(suffix,sessionId,at=new Date()){
 }
 export function chooseBalancedSender(items,cursor,counts){
  const pair=BALANCED_SENDER_SUFFIXES.map(suffix=>items.filter(x=>x.connected&&x.numberSuffix===suffix));
- if(pair.some(group=>group.length!==1))return {connected:false,reason:'WAITING_FOR_BOTH_WHATSAPPS'};
+ if(pair.some(group=>group.length>1))return {connected:false,reason:'AMBIGUOUS_SENDER_IDENTITY'};
+ const available=pair.flatMap((group,index)=>group.map(sender=>({sender,index})));
+ if(!available.length)return {connected:false,reason:'NO_VERIFIED_SENDER'};
+ if(available.length===1){
+  const {sender,index}=available[0];
+  if(counts[index]>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
+  return {connected:true,sessionId:sender.session_id,numberSuffix:sender.numberSuffix,cursor};
+ }
  const [first,second]=pair.map(group=>group[0]);
  const a=counts[0],b=counts[1];
  if(a>=BALANCED_SENDER_LIMIT&&b>=BALANCED_SENDER_LIMIT)return {connected:false,reason:'PER_SENDER_DAILY_LIMIT'};
@@ -224,6 +231,12 @@ export async function selectApproachSender(at=new Date()){
  return {connected:!!sessionId,sessionId,cursor,reason:'OFFLINE'};
 }
 export async function waOperationalStatus(){
+ if(balancedApproachMode()){
+  const pool=await waSessionList();
+  const counts=BALANCED_SENDER_SUFFIXES.map(suffix=>balancedSenderCount(suffix,pool.items.find(x=>x.connected&&x.numberSuffix===suffix)?.session_id||''));
+  const sender=chooseBalancedSender(pool.items,rotationCursor(),counts);
+  return {ok:pool.items.some(x=>x.ok),connected:pool.connected,approachReady:sender.connected,approachReason:sender.reason||null,status:pool.connected?'CONNECTED':'DISCONNECTED',totalSessions:pool.items.length,sessionId:selectedWaSession()};
+ }
  if(managedSessions().length<=1){const status=await waControlStatus();return {...status,approachReady:status.connected};}
  const pool=await waSessionList();
  return {ok:pool.items.some(x=>x.ok),connected:pool.connected,approachReady:pool.connected,status:pool.connected?'CONNECTED':'DISCONNECTED',totalSessions:pool.items.length,sessionId:selectedWaSession()};
