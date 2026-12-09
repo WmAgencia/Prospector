@@ -753,14 +753,14 @@ async function handler(req,res){
   if(req.method==='GET'&&pathname==='/api/queue-health'){
    const live=process.env.WHATSAPP_TRANSPORT==='waakg'?await waOperationalStatus():null;
    const waStatus=live?(live.connected?'CONNECTED':'DISCONNECTED'):connection().status;
-   return respond(res,200,{...queueHealth({waStatus,senderReady:live?.approachReady!==false,busy:tickStatus().locked}),worker:tickStatus()});
+   return respond(res,200,{...queueHealth({waStatus,senderReady:live?.approachReady!==false,senderReason:live?.approachReason,busy:tickStatus().locked}),worker:tickStatus()});
   }
   if(req.method==='GET'&&pathname==='/api/diagnostics'){
    const last=one('SELECT query,found,status,at FROM discoveries ORDER BY at DESC LIMIT 1');
    const totals=all('SELECT status,COUNT(*) AS total FROM jobs GROUP BY status');
    const live=process.env.WHATSAPP_TRANSPORT==='waakg'?await waOperationalStatus():null;
    const waStatus=live?(live.connected?'CONNECTED':'DISCONNECTED'):connection().status;
-   const data={at:now(),uptimeSeconds:Math.round(process.uptime()),connection:connection(),queueHealth:queueHealth({waStatus,senderReady:live?.approachReady!==false,busy:tickStatus().locked}),worker:tickStatus(),discovery:{osmEnabled:getSetting('discovery_sources',{}).osm!==false,braveConfigured:!!process.env.BRAVE_SEARCH_API_KEY,last},leadCount:one('SELECT COUNT(*) AS n FROM leads')?.n||0,queue:Object.fromEntries(totals.map(x=>[x.status,x.total])),settings:{paused:getSetting('paused',true),autoInitial:getSetting('auto_initial',false)}};
+   const data={at:now(),uptimeSeconds:Math.round(process.uptime()),connection:connection(),queueHealth:queueHealth({waStatus,senderReady:live?.approachReady!==false,senderReason:live?.approachReason,busy:tickStatus().locked}),worker:tickStatus(),discovery:{osmEnabled:getSetting('discovery_sources',{}).osm!==false,braveConfigured:!!process.env.BRAVE_SEARCH_API_KEY,last},leadCount:one('SELECT COUNT(*) AS n FROM leads')?.n||0,queue:Object.fromEntries(totals.map(x=>[x.status,x.total])),settings:{paused:getSetting('paused',true),autoInitial:getSetting('auto_initial',false)}};
    // QR image, phone number and session identifiers never appear in diagnostics.
    data.connection={decryption:data.connection.decryption,status:waStatus,error:live?.message||data.connection.error,closeCode:data.connection.closeCode,lastEventAt:data.connection.lastEventAt,hasQr:Boolean(data.connection.qr),transport:live?'waakg':'legacy'};
    return respond(res,200,data);
@@ -975,7 +975,7 @@ let lastQueueReason=null,lastQueueLogAt=0;
 async function reportQueueHealth(){
  const live=process.env.WHATSAPP_TRANSPORT==='waakg'?await waOperationalStatus():null;
  const waStatus=live?(live.connected?'CONNECTED':'DISCONNECTED'):connection().status;
- const snapshot=queueHealth({waStatus,senderReady:live?.approachReady!==false,busy:tickStatus().locked});
+ const snapshot=queueHealth({waStatus,senderReady:live?.approachReady!==false,senderReason:live?.approachReason,busy:tickStatus().locked});
  if(snapshot.reason==='WHATSAPP_OFFLINE'&&!snapshot.paused){
   // Durable owner notice, one per local day, even if WhatsApp is currently
   // offline. Never try to send to a lead or recreate deleted credentials.
@@ -1042,7 +1042,12 @@ const autonomousQueueTimer=setInterval(()=>{
   if(result.status==='QUEUED'){console.info('[automatic approach]',JSON.stringify({queued:result.queued,window:'08:00-17:30',cadence:approachQueueStatus().cadence,preloaded:cold&&minutes<8*60,requiresVerifiedName:cold}));notify();}
  }catch(error){console.warn('[automatic approach]',String(error?.message||error).slice(0,140));}
 },5000);
+let lastProspectQueueStatus=null,lastProspectQueueStatusAt=0;
 const prospectQueueTimer=setInterval(()=>{if(ownerProspectionPaused())return;tickApproachQueue().then(result=>{
+ if(result.status!=='BUSY'&&(result.status!==lastProspectQueueStatus||Date.now()-lastProspectQueueStatusAt>=15*60000)){
+  console.info('[prospect queue status]',JSON.stringify({status:result.status}));
+  lastProspectQueueStatus=result.status;lastProspectQueueStatusAt=Date.now();
+ }
  if(['SENT','UNKNOWN','SKIPPED','COMPLETED'].includes(result.status))notify();
  if(result.status==='UNKNOWN')console.warn('[prospect queue] send status UNKNOWN: manual review required');
 }).catch(error=>console.error('[prospect queue]',String(error?.message||error).slice(0,160)));},1000);
