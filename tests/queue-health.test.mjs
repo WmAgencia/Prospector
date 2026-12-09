@@ -113,6 +113,10 @@ test('connected senders resting are reported as cooldown rather than ready',()=>
  db.setSetting('paused',false);
  const status=queueHealth({at,waStatus:'CONNECTED',senderReady:false});
  assert.equal(status.reason,'SESSION_COOLDOWN');assert.equal(status.allowedNow,false);
+ for(const reason of ['NO_VERIFIED_SENDER','AMBIGUOUS_SENDER_IDENTITY','PER_SENDER_DAILY_LIMIT']){
+  const result=queueHealth({at,waStatus:'CONNECTED',senderReady:false,senderReason:reason});
+  assert.equal(result.reason,reason);assert.equal(result.allowedNow,false);
+ }
  assert.equal(queueHealth({at,waStatus:'DISCONNECTED',senderReady:false}).reason,'WHATSAPP_OFFLINE');
 });
 
