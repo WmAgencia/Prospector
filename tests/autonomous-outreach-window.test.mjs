@@ -126,7 +126,12 @@ test('balanced production mode: lunch break, fixed cadence, verified pair and eq
   assert.equal(chooseBalancedSender(items,'second',[1,1]).sessionId,'first');
   assert.equal(chooseBalancedSender(items,'first',[45,44]).sessionId,'second');
   assert.equal(chooseBalancedSender(items,'second',[45,45]).reason,'PER_SENDER_DAILY_LIMIT');
-  assert.equal(chooseBalancedSender([first,other],'first',[1,0]).connected,false);
+  assert.equal(chooseBalancedSender([first,other],'first',[1,0]).sessionId,'first');
+  assert.equal(chooseBalancedSender([second,other],'first',[0,0]).sessionId,'second');
+  assert.equal(chooseBalancedSender([second],'first',[0,45]).reason,'PER_SENDER_DAILY_LIMIT');
+  assert.equal(chooseBalancedSender([other],'first',[0,0]).reason,'NO_VERIFIED_SENDER');
+  assert.equal(chooseBalancedSender([{...first,connected:false},second],'first',[0,44]).sessionId,'second');
+  assert.equal(chooseBalancedSender([...items,{...first,session_id:'duplicate'}],'first',[1,0]).reason,'AMBIGUOUS_SENDER_IDENTITY');
   assert.equal(chooseBalancedSender([...items,{...first,session_id:'duplicate'}],'first',[1,0]).connected,false);
   const l=lead('Cota teste','5515999890200');
   const batchId=d.id(),itemId=d.id();
