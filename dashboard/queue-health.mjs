@@ -11,7 +11,7 @@ export function queueHealth({at=new Date(),waStatus='DISCONNECTED',busy=false,se
  const b=initialBudget(at),hour=hourSP(at);
  // Modern outreach uses prospecting_batch_items, not legacy workflow jobs.
  const approach=approachQueueStatus();
- const approachStates=Object.fromEntries(all("SELECT status,COUNT(*) n FROM prospecting_batch_items WHERE attempt_at IS NOT NULL AND date(attempt_at,'-3 hours')=date('now','-3 hours') GROUP BY status").map(x=>[x.status,x.n]));
+ const approachStates=Object.fromEntries(all("SELECT status,COUNT(*) n FROM prospecting_batch_items WHERE attempt_at IS NOT NULL AND date(attempt_at,'-3 hours')=date(?,'-3 hours') GROUP BY status",at.toISOString()).map(x=>[x.status,x.n]));
  const approachAccepted=approachStates.SENT||0;
  const approachUnknown=approachStates.UNKNOWN||0;
  const approachSending=approachStates.SENDING||0;
@@ -62,7 +62,8 @@ export function queueHealth({at=new Date(),waStatus='DISCONNECTED',busy=false,se
   else uncertainReasons.other++;
  }
  const last=one("SELECT MAX(updated_at) at FROM jobs WHERE execution_id IS NOT NULL AND step_index=0 AND status='SENT'");
- const lastConfirmedInitialAt=last?.at||null;
+ const latestApproach=one("SELECT MAX(attempt_at) at FROM prospecting_batch_items WHERE status='SENT' AND attempt_at<=?",at.toISOString());
+ const lastConfirmedInitialAt=[last?.at,latestApproach?.at].filter(Boolean).sort().at(-1)||null;
  const lastConfirmedMinutes=lastConfirmedInitialAt?Math.max(0,Math.floor((at.getTime()-Date.parse(lastConfirmedInitialAt))/60000)):null;
  let reason='READY';
  if(getSetting('paused',true))reason='PAUSED';
